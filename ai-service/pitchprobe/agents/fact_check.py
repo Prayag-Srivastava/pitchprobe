@@ -62,11 +62,15 @@ def _web_tool():
 
 
 def create_fact_check_agent(model=None, tools: list | None = None, middleware: list | None = None):
+    from pitchprobe.integrations.mcp_client import get_mcp_tools
     from pitchprobe.middleware import default_middleware
+
+    if tools is None:
+        tools = [check_citations, _web_tool(), execute_python, *get_mcp_tools("fact_check")]
 
     return create_agent(
         model=model or get_review_model("fact_check"),
-        tools=tools if tools is not None else [check_citations, _web_tool(), execute_python],
+        tools=tools,
         system_prompt=SYSTEM_PROMPT,
         response_format=FactCheckReport,
         middleware=middleware if middleware is not None else default_middleware(

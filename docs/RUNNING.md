@@ -66,6 +66,12 @@ as in `backend/.env.example` and `ai-service/.env.example`, using `${{Postgres.D
 `${{Redis.REDIS_URL}}` references, and `http://ai-service.railway.internal:8000` for `AI_SERVICE_URL`.
 Give the AI service a volume mounted at `/app/chroma_db_advanced`.
 
+## Optional: MCP (Part 11)
+The AI service can also run as an MCP server for Claude Desktop, Cursor or other agents
+(`python -m pitchprobe.integrations.mcp_server`, add `--transport streamable-http --port 8765` for a
+network server). To give the agents tools from other MCP servers, mount a `mcp_servers.json` into the
+AI service container and set `PITCHPROBE_MCP_CONFIG` to its path. Without it, MCP stays off.
+
 ## Environment variables
 
 See `ai-service/.env.example`, `backend/.env.example`, `frontend/.env.example`.

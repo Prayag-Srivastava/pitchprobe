@@ -17,6 +17,7 @@ from typing import Optional, Type
 from langchain.agents import create_agent
 from pydantic import BaseModel
 
+from pitchprobe.integrations.mcp_client import get_mcp_tools
 from pitchprobe.llm import get_chat_model
 from pitchprobe.middleware import default_middleware
 from pitchprobe.tools.deck_tools import make_deck_tools
@@ -56,7 +57,11 @@ def build_specialist(
     model = get_chat_model(
         "specialist", model=model_name, provider=model_provider, temperature=temperature
     )
-    tools = [*make_deck_tools(agent_key, deck_query_examples), make_web_search_tool(agent_key, web_description)]
+    tools = [
+        *make_deck_tools(agent_key, deck_query_examples),
+        make_web_search_tool(agent_key, web_description),
+        *get_mcp_tools(agent_key),  # Part 11: external MCP tools, () unless configured
+    ]
     return create_agent(
         model=model,
         tools=tools,

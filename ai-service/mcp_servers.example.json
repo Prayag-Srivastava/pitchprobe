@@ -1,0 +1,26 @@
+{
+  "servers": {
+    "pitchprobe_self": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["-m", "pitchprobe.integrations.mcp_server", "--no-web"],
+      "agents": ["lead"],
+      "tools": ["check_citations"],
+      "enabled": false
+    },
+    "filesystem": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "./data_room"],
+      "agents": ["market", "risk", "team", "lead"],
+      "enabled": false
+    },
+    "remote_research": {
+      "transport": "streamable_http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {"Authorization": "Bearer ${RESEARCH_MCP_TOKEN}"},
+      "agents": ["market", "fact_check"],
+      "enabled": false
+    }
+  }
+}

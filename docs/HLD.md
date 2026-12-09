@@ -120,6 +120,49 @@ labels unknown nodes automatically.
 `ai-service/api/graph_factory.py` is the only place that imports graph code. It uses
 `pitchprobe.graph.builder.build_graph`, with a fallback to the Part 8.3 graph.
 
+### 3.1 MCP integrations (Part 11, optional)
+
+```mermaid
+flowchart LR
+    subgraph AI[AI service]
+        AG[market / risk / team /<br/>fact_check / lead agents]
+        CL[mcp_client<br/>langchain-mcp-adapters]
+        SRV[mcp_server<br/>FastMCP]
+    end
+    CFG[[PITCHPROBE_MCP_CONFIG<br/>mcp_servers.json]] --> CL
+    CL -->|stdio / streamable HTTP / SSE| EXT[External MCP servers<br/>filings, data room, CRM...]
+    CL -->|server-prefixed tools| AG
+    DESK[Claude Desktop / Cursor /<br/>other agents] -->|MCP| SRV
+    SRV --> TOOLS[deck search, citation checker,<br/>sandboxed Python, web search,<br/>analyze_startup]
+```
+
+* **Inbound (server).** `python -m pitchprobe.integrations.mcp_server` exposes PitchProbe's tools, a
+  `due_diligence_checklist` prompt and a `pitchprobe://decks` resource over stdio or streamable HTTP.
+  `--with-analysis` adds `analyze_startup`, which runs the full graph and answers the approval gate
+  automatically. The protocol uses stdout on stdio, so tool bodies redirect prints to stderr.
+* **Outbound (client).** When `PITCHPROBE_MCP_CONFIG` (or inline `PITCHPROBE_MCP_SERVERS`) is set,
+  `get_mcp_tools(agent)` discovers each server's tools once per process and appends them to the
+  agents named in that server's `agents` list. Tools are prefixed with the server name so they can't
+  shadow built-ins, an optional `tools` allow-list narrows what an agent sees, and `${VAR}` in the
+  config is expanded from the environment so tokens stay out of the file.
+* **Failure isolation.** Unset config means the MCP SDK is never imported. A broken config or an
+  unreachable server is logged and skipped, so an analysis never fails because of MCP.
+* **Trust.** External tool output goes through the same Part 9 middleware as built-in tools
+  (prompt-injection sanitizer, retries, call limits).
+* **Sync agents, async adapters.** The adapters return async-only tools. `make_sync_compatible` wraps
+  them so the graph's sync `agent.invoke` works; each call opens a short MCP session, which is safe
+  across event loops.
+
+### 3.2 Two multi-agent styles
+
+The production path is the LangGraph graph above: the control flow (fan-out, review loop, approval)
+is fixed in code, which makes it predictable and auditable. `pitchprobe.integrations.multi_agent`
+adds LangChain's lighter **subagents-as-tools** pattern: a Lead Analyst agent calls the market, risk
+and team agents as tools and picks which ones a question needs. It suits ad-hoc questions ("who are
+the founders?" needs only the team agent) but gives no guaranteed review or human gate, so it is
+exposed as a second graph (`lead_analyst` in `langgraph.json`, handy with Agent Chat UI) rather
+than replacing the main one.
+
 ## 4. Streaming contract
 
 One JSON event per SSE `data:` line, identical from FastAPI to the worker to the browser:
@@ -179,6 +222,8 @@ the model) and is mirrored to `chat_messages` (used by the UI).
   second tab can't resume twice.
 - **Service auth.** The AI service is private and checks a shared `X-Internal-Key`. Users never reach it.
 - **One event schema end to end** keeps the worker a thin relay and makes the UI testable with a fake graph.
+- **MCP is opt-in and fail-open.** New data sources plug in through config, not code, and a dead MCP
+  server costs an agent some tools, never the run.
 
 ## 7. Scaling and limits
 

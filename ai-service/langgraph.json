@@ -1,7 +1,8 @@
 {
   "dependencies": ["."],
   "graphs": {
-    "pitchprobe": "./pitchprobe/studio.py:graph"
+    "pitchprobe": "./pitchprobe/studio.py:graph",
+    "lead_analyst": "./pitchprobe/studio.py:lead_analyst"
   },
   "env": ".env",
   "python_version": "3.12"

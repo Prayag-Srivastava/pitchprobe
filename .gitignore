@@ -8,6 +8,7 @@
 .env.*.local
 *.key
 *.pem
+mcp_servers.json        # local MCP config (may hold tokens); see mcp_servers.example.json
 
 # Python
 __pycache__/

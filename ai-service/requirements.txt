@@ -25,6 +25,10 @@ langchain-tavily==0.2.18
 pydantic==2.13.4
 python-dotenv==1.2.2
 
+# MCP (Part 11): serve our tools / load external MCP tools (optional at runtime)
+langchain-mcp-adapters==0.3.2
+mcp==1.30.0
+
 # Observability (Part 10)
 langsmith==0.8.10
 

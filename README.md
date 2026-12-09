@@ -44,7 +44,7 @@ validate → supervisor → [market | risk | team]          Research (parallel)
 
 ## Project Status
 
-🚧 **In active development.** Following a 15-part learning roadmap.
+All 15 parts of the learning roadmap are implemented.
 
 | Part | Topic | Status |
 |------|-------|--------|
@@ -59,7 +59,7 @@ validate → supervisor → [market | risk | team]          Research (parallel)
 | 5+ | Six-agent review loop (fact-check, critic, debate, editor) | ✅ Complete |
 | 9 | Production features (middleware, guardrails, cost) | ✅ Complete |
 | 10 | Observability (LangSmith, tests, evals) | ✅ Complete |
-| 11 | MCP integrations (optional) | ⏳ Planned |
+| 11 | MCP server + external MCP tools, subagents-as-tools pattern | ✅ Complete |
 | 12 | Backend (FastAPI wrapper, Express, Socket.io, BullMQ) | ✅ Complete |
 | 13 | Frontend (Next.js, live agent feed, report viewer, chat) | ✅ Complete |
 | 14 | Database & storage (Postgres, Redis, Chroma, S3) | ✅ Complete |
@@ -77,12 +77,14 @@ pitchprobe/                 core package (import has no side effects)
   tools/                    + code_executor (sandboxed math), citation_checker
   middleware/               Part 9: guardrails, cost tracking, model selection, rate limit
   observability/            Part 10: LangSmith run config
+  integrations/             Part 11: MCP server, MCP client for agents, lead-analyst multi-agent
   graph/                    state, nodes, review loop, approval gate, synthesizer,
                             builder, SQLite checkpointer, console runner
   studio.py                 entry point for `langgraph dev` (langgraph.json)
 evals/                      dataset + evaluators + runner (local or LangSmith)
 pitchprobe_agents/          legacy import path (re-exports from pitchprobe)
-partN_*.py                  learning-path demos, Parts 1-10
+partN_*.py                  learning-path demos, Parts 1-11
+mcp_servers.example.json    template for external MCP servers (PITCHPROBE_MCP_CONFIG)
 tests/                      offline tests (fake LLMs, no API keys)
 ```
 
@@ -128,11 +130,36 @@ python part10_observability.py
 langgraph dev                       # needs: pip install -U "langgraph-cli[inmem]"
 python -m evals.run_evals --limit 2
 
+# Part 11: MCP server + MCP tools in agents (no API keys), then the lead-analyst pattern
+python part11_mcp_integrations.py
+python part11_mcp_integrations.py --lead "Who founded Airbnb and is the team strong?"
+
 # Offline tests (no API keys)
 pytest
 # Live smoke tests (real API calls)
 pytest --live -m live
 ```
+
+## MCP (Part 11)
+
+**Use PitchProbe's tools from any MCP client.** Add this to Claude Desktop, Cursor or VS Code:
+
+```json
+{"mcpServers": {"pitchprobe": {
+  "command": "python",
+  "args": ["-m", "pitchprobe.integrations.mcp_server"],
+  "cwd": "/path/to/pitchprobe/ai-service"
+}}}
+```
+
+Tools: `list_pitch_decks`, `search_pitch_deck`, `check_citations`, `execute_python`, `search_web`
+(when `TAVILY_API_KEY` is set) and, with `--with-analysis`, `analyze_startup` (full six-agent run).
+Over HTTP: `python -m pitchprobe.integrations.mcp_server --transport streamable-http --port 8765`.
+
+**Give the agents external MCP tools.** Copy `mcp_servers.example.json` to `mcp_servers.json`, enable
+the servers you want, and set `PITCHPROBE_MCP_CONFIG=mcp_servers.json`. Each server's `agents` list
+picks which agents get its tools (`market`, `risk`, `team`, `fact_check`, `lead`). Leave the variable
+unset and nothing MCP-related loads; an unreachable server is skipped with a warning.
 
 ## Full stack (Parts 12–15)
 
