@@ -14,7 +14,7 @@ import mock_groq
 @pytest.fixture
 def live_path(monkeypatch):
     server, url = mock_groq.start()
-    mock_groq.Handler.requests.clear()
+    mock_groq.Handler.reset()
     monkeypatch.setenv("GROQ_BASE_URL", url)
     monkeypatch.setenv("GROQ_API_KEY", "gsk_mock")
     monkeypatch.setenv("PITCHPROBE_RPS", "100")
@@ -24,9 +24,13 @@ def live_path(monkeypatch):
     from pitchprobe import llm
     from pitchprobe.agents import critic, debate, editor
     from pitchprobe.middleware import rate_limit
+    from pitchprobe.agents import market, risk, team
     from pitchprobe.tools import retrieval, web
 
-    for cache in (llm.get_chat_model, rate_limit.get_rate_limiter):
+    # Agents are cached with their model client; each test has its own mock server.
+    caches = (llm.get_chat_model, rate_limit.get_rate_limiter,
+              market.get_market_agent, risk.get_risk_agent, team.get_team_agent)
+    for cache in caches:
         cache.cache_clear()
     monkeypatch.setattr(critic, "_llm", None)
     monkeypatch.setattr(editor, "_llm", None)
@@ -40,7 +44,7 @@ def live_path(monkeypatch):
     monkeypatch.setattr(retrieval, "get_available_decks", lambda: [])
     yield
     server.shutdown()
-    for cache in (llm.get_chat_model, rate_limit.get_rate_limiter):
+    for cache in caches:
         cache.cache_clear()
 
 

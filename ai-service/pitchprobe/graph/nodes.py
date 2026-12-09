@@ -8,7 +8,7 @@ from langgraph.types import Send
 from pitchprobe.agents.registry import SPECIALISTS, SpecialistSpec
 from pitchprobe.agents.schemas import SupervisorDecision
 from pitchprobe.graph.state import CLEAR_REPORTS, PitchProbeState
-from pitchprobe.agents._review_common import failure_reason
+from pitchprobe.agents._review_common import failure_reason, force_structured_response
 from pitchprobe.graph.review import revision_prompt_suffix
 from pitchprobe.llm import get_chat_model
 from pitchprobe.middleware.guardrails import check_startup_input
@@ -85,20 +85,35 @@ def route_to_specialists(state: PitchProbeState) -> list[Send]:
     ]
 
 
+def _finalize_specialist(spec: SpecialistSpec, result: dict):
+    """Force the report as a tool call when the agent ended without it."""
+    return force_structured_response(
+        result, spec.schema, lambda: get_chat_model("specialist"),
+        f"You are the {spec.key} specialist in a VC due diligence system. "
+        f"Write the {spec.schema.__name__} for the startup from the evidence gathered.",
+    )
+
+
 def make_specialist_node(spec: SpecialistSpec):
     def node(state: PitchProbeState) -> dict:
+        revision = revision_prompt_suffix(state, spec.key)  # set when the Critic sends it back
         try:
             result = spec.get_agent().invoke({
                 "messages": [{"role": "user", "content": (
-                    spec.task.format(startup=state["startup_name"])
-                    + revision_prompt_suffix(state, spec.key)  # set when the Critic sends it back
+                    spec.task.format(startup=state["startup_name"]) + revision
                 )}]
             })
-            report = result.get("structured_response") or (
+            report = result.get("structured_response") or _finalize_specialist(spec, result) or (
                 f"[{spec.key} agent failed to produce a report: {failure_reason(result)}]"
             )
         except Exception as e:
             report = f"[{spec.key} agent error: {type(e).__name__}: {e}]"
+        if revision and isinstance(report, str):
+            # A failed revision must not wipe out the report we already have: keep
+            # the previous one (no specialist_reports update) and record why.
+            return {"review_errors": [
+                f"{spec.key}: revision failed, kept the previous report ({report.strip('[]')[:300]})"
+            ]}
         return {"specialist_reports": [{"name": spec.key, "report": report}]}
 
     node.__name__ = spec.node_name

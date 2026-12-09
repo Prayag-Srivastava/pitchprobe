@@ -17,7 +17,12 @@ from typing import Any
 from langchain.agents import create_agent
 from langchain.agents.structured_output import ToolStrategy
 
-from pitchprobe.agents._review_common import failure_reason, get_review_model, reports_as_text
+from pitchprobe.agents._review_common import (
+    failure_reason,
+    force_structured_response,
+    get_review_model,
+    reports_as_text,
+)
 from pitchprobe.agents.review_schemas import FactCheckReport
 from pitchprobe.tools.citation_checker import check_citations
 from pitchprobe.tools.code_executor import execute_python
@@ -81,12 +86,19 @@ def create_fact_check_agent(model=None, tools: list | None = None, middleware: l
     )
 
 
-def run_fact_check(agent, startup_name: str, reports: Any, config=None) -> FactCheckReport:
+def run_fact_check(agent, startup_name: str, reports: Any, config=None, finalize_model=None) -> FactCheckReport:
     result = agent.invoke(
-        {"messages": [{"role": "user", "content": reports_as_text(startup_name, reports)}]},
+        {"messages": [{"role": "user", "content": reports_as_text(startup_name, reports, max_chars=9000)}]},
         config=config,
     )
     report = result.get("structured_response")
+    if report is None:
+        # gpt-oss sometimes ends with plain text (or hits the call limit) instead of
+        # the FactCheckReport tool call. Force one final structured call.
+        report = force_structured_response(
+            result, FactCheckReport, finalize_model or (lambda: get_review_model("fact_check")),
+            SYSTEM_PROMPT, config=config,
+        )
     if report is None:
         raise RuntimeError(f"fact-check agent produced no report: {failure_reason(result)}")
     return report

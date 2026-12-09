@@ -91,7 +91,7 @@ def make_fact_check_node(agent_factory: Optional[Callable[[], Any]] = None):
         except Exception as e:  # fail-soft
             report = FactCheckReport(claims=[], overall_reliability="low",
                                      numeric_issues=[f"fact-check failed: {type(e).__name__}"])
-            errors = [f"fact_check: {type(e).__name__}: {e}"]
+            errors = [f"fact_check (round {(state.get('review_round') or 0) + 1}): {type(e).__name__}: {e}"]
         _emit({"event": "review_complete", "agent": "fact_check", "counts": report.counts(),
                "reliability": report.overall_reliability})
         out = {"fact_check": report.model_dump()}
@@ -124,7 +124,7 @@ def make_critic_node(llm=None, max_rounds: int | None = None):
             errors = []
         except Exception as e:
             crit = CritiqueReport(overall_quality=5, agent_critiques=[], contested_points=[])
-            errors = [f"critic: {type(e).__name__}: {e}"]
+            errors = [f"critic (round {rnd + 1}): {type(e).__name__}: {e}"]
 
         from pitchprobe.agents._review_common import normalize_reports
 
@@ -211,13 +211,14 @@ def revision_prompt_suffix(state: dict, specialist: str) -> str:
 
 def make_debate_node(**models):
     def debate(state: dict) -> dict:
-        from pitchprobe.agents.debate import run_debates
+        from pitchprobe.agents.debate import MAX_TOPICS, run_debates
 
         crit = _load(CritiqueReport, state.get("critique"))
-        topics = crit.contested_points if crit else []
-        if not topics:
+        contested = crit.contested_points if crit else []
+        if not contested:
             return {"debates": []}
-        _emit({"event": "debate_started", "agent": "debate", "topics": topics})
+        topics, skipped = contested[:MAX_TOPICS], contested[MAX_TOPICS:]
+        _emit({"event": "debate_started", "agent": "debate", "topics": topics, "skipped": skipped})
         try:
             outcomes = run_debates(state["startup_name"], _reports(state), topics,
                                    _load(FactCheckReport, state.get("fact_check")), **models)

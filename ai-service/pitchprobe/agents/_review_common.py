@@ -102,3 +102,60 @@ def failure_reason(result: dict) -> str:
 def successful_reports(reports: Any) -> dict[str, Any]:
     """Only the reports that are real structured reports (failed ones are error strings)."""
     return {k: v for k, v in normalize_reports(reports).items() if isinstance(v, dict)}
+
+
+FINALIZE_INSTRUCTION = (
+    "You have run out of steps for tool calls. Using ONLY the evidence already gathered "
+    "above, return your final answer now in the required structured format. Where the "
+    "evidence is missing, say so in the answer (lower confidence, 'unverifiable') instead "
+    "of inventing it."
+)
+
+
+def _answered_history(messages: list) -> list:
+    """Drop tool calls that never got a tool result (the API rejects them) and empty AI turns."""
+    from langchain_core.messages import AIMessage, ToolMessage
+
+    answered = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
+    out = []
+    for m in messages:
+        if isinstance(m, AIMessage) and m.tool_calls:
+            calls = [tc for tc in m.tool_calls if tc.get("id") in answered]
+            if not calls and not (m.content if isinstance(m.content, str) else m.content):
+                continue
+            if len(calls) != len(m.tool_calls):
+                m = m.model_copy(update={"tool_calls": calls, "additional_kwargs": {
+                    k: v for k, v in m.additional_kwargs.items() if k != "tool_calls"}})
+        out.append(m)
+    return out
+
+
+def force_structured_response(result: dict, schema, model, system_prompt: str = "", config=None):
+    """
+    The agent ended without its structured answer (a reasoning model sometimes stops
+    with plain text, or the call limit ran out). Make one more call that FORCES the
+    schema as a tool call (tool_choice, not JSON mode, which Groq rejects alongside
+    tools), over the conversation so far. Returns the parsed schema or None.
+    """
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    history = _answered_history(list((result or {}).get("messages") or []))
+    if not history:
+        return None
+    msgs = ([SystemMessage(content=system_prompt)] if system_prompt else []) + history + [
+        HumanMessage(content=FINALIZE_INSTRUCTION)]
+    try:
+        if callable(model) and not hasattr(model, "with_structured_output"):
+            model = model()  # factory: only build the model when it is needed
+        llm = model.with_structured_output(schema, method="function_calling")
+        out = llm.invoke(msgs, config=config)
+    except Exception:
+        return None
+    if isinstance(out, schema):
+        return out
+    if isinstance(out, dict):
+        try:
+            return schema.model_validate(out)
+        except Exception:
+            return None
+    return None

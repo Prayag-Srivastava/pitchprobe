@@ -78,12 +78,17 @@ def test_reasoning_model_gets_token_floor_and_effort(monkeypatch):
     """gpt-oss reasoning tokens count against max_tokens; tiny limits must be raised."""
     from pitchprobe import config, llm
 
+    from pitchprobe import token_limits
+
     captured = {}
     monkeypatch.setattr(llm, "init_chat_model", lambda name, **kw: captured.update(name=name, **kw) or object())
+    monkeypatch.setattr(token_limits, "TokenLimitedChatGroq",
+                        lambda model, **kw: captured.update(name=model, **kw) or object())
     llm.get_chat_model.cache_clear()
     try:
         llm.get_chat_model("supervisor")  # role default max_tokens=512
         assert captured["name"] == "openai/gpt-oss-120b"
+        assert captured["fallback_model"] == config.SMALL_MODEL
         assert captured["max_tokens"] >= config.REASONING_MIN_TOKENS
         assert captured["reasoning_effort"] == "medium"
         captured.clear()

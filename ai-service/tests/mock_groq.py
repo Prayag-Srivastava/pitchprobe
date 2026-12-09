@@ -52,6 +52,22 @@ def sample(schema: dict, defs: dict, name: str = "x"):
 
 class Handler(BaseHTTPRequestHandler):
     requests: list = []
+    # Knobs for live-only failure modes (reset them in tests):
+    tpm_limit: int | None = None          # 413 when input + max_tokens is above this, like Groq's TPM check
+    chars_per_token: float = 4.0          # how the mock counts input tokens
+    always_413: set = set()               # models that always answer 413
+    no_final_answer: set = set()          # structured tools the model "forgets" to call unless forced
+
+    @classmethod
+    def reset(cls) -> None:
+        cls.requests.clear()
+        cls.tpm_limit, cls.chars_per_token = None, 4.0
+        cls.always_413, cls.no_final_answer = set(), set()
+
+    @classmethod
+    def input_tokens(cls, body: dict) -> int:
+        chars = len(json.dumps(body.get("messages", []))) + len(json.dumps(body.get("tools") or []))
+        return int(chars / cls.chars_per_token)
 
     def log_message(self, *a):
         pass
@@ -71,6 +87,20 @@ class Handler(BaseHTTPRequestHandler):
         if tools and rf.get("type") in ("json_object", "json_schema"):
             # Same rejection as the real Groq API (seen live with openai/gpt-oss-120b).
             return self._error(400, "json mode cannot be combined with tool/function calling")
+        requested = Handler.input_tokens(body) + int(body.get("max_tokens") or 0)
+        model = body.get("model")
+        if model in Handler.always_413 or (Handler.tpm_limit and requested > Handler.tpm_limit):
+            limit = Handler.tpm_limit or 8000
+            return self._error(413, (
+                f"Request too large for model `{model}` in organization `org_mock` service tier "
+                f"`on_demand` on tokens per minute (TPM): Limit {limit}, Requested "
+                f"{max(requested, limit + 1)}, please reduce your message size and try again."),
+                type_="tokens", code="rate_limit_exceeded")
+        forced = isinstance(body.get("tool_choice"), dict)
+        if structured and structured["name"] in Handler.no_final_answer and had_tool_result and not forced:
+            # gpt-oss sometimes ends with prose instead of the structured tool call.
+            structured = None
+            tools = []
         if research and not had_tool_result:
             fn = next(t["function"] for t in tools if t["function"]["name"] == research)
             args = sample(fn.get("parameters", {}), fn.get("parameters", {}).get("$defs", {}))
@@ -105,9 +135,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-    def _error(self, status: int, message: str) -> None:
-        data = json.dumps({"error": {"message": message, "type": "invalid_request_error",
-                                     "param": "response_format"}}).encode()
+    def _error(self, status: int, message: str, type_: str = "invalid_request_error",
+               code: str | None = None) -> None:
+        err = {"message": message, "type": type_}
+        err.update({"code": code} if code else {"param": "response_format"})
+        data = json.dumps({"error": err}).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))

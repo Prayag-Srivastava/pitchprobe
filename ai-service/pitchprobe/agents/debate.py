@@ -13,12 +13,14 @@ Bull and bear calls are tagged "debate" so the frontend can stream them live
 
 from __future__ import annotations
 
+import os
 from typing import Any, Optional
 
 from pitchprobe.agents._review_common import get_review_model, reports_as_text
 from pitchprobe.agents.review_schemas import DebateOutcome, DebateVerdict, FactCheckReport
 
-MAX_TOPICS = 2
+# Each topic costs three LLM calls (bull, bear, judge); raise it on a paid tier.
+MAX_TOPICS = int(os.getenv("PITCHPROBE_MAX_DEBATES", "2"))
 
 BULL_PROMPT = """You are the BULL in an investment committee debate. Argue that the answer to
 the question favours investing. Use ONLY evidence from the reports and fact-check below.

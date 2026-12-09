@@ -66,7 +66,11 @@ def render_custom_event(event: dict) -> None:
               + (f" · sending back: {', '.join(revise)}" if revise else "")
               + (f" · contested: {len(event.get('contested') or [])}" if event.get("contested") else ""))
     elif etype == "debate_started":
-        print(f"  ⚔️  Debating: {'; '.join(event.get('topics', []))}")
+        topics, skipped = event.get("topics", []), event.get("skipped") or []
+        head = f"Debating {len(topics)} of {len(topics) + len(skipped)} contested points" if skipped else "Debating"
+        print(f"  ⚔️  {head}: {'; '.join(topics)}")
+        if skipped:
+            print(f"     (not debated, PITCHPROBE_MAX_DEBATES={len(topics)}: {'; '.join(skipped)})")
     elif etype == "debate_verdict":
         print(f"     ↳ {event.get('topic')}: {event.get('winner')} wins. {event.get('verdict')}")
     elif etype == "editor_complete":
@@ -87,6 +91,8 @@ def render_node_complete(node: str, update: Any) -> None:
         if str(update.get("supervisor_reasoning", "")).startswith("Supervisor failed"):
             print(f"     ⚠️  {update['supervisor_reasoning']}")
     elif node.endswith("_specialist"):
+        for err in update.get("review_errors") or []:
+            print(f"     ⚠️  {err}")
         for entry in update.get("specialist_reports") or []:
             report = entry["report"]
             if isinstance(report, str):

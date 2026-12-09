@@ -55,10 +55,21 @@ def get_chat_model(
         extra["reasoning_effort"] = reasoning_effort or config.REASONING_EFFORT
     elif reasoning_effort:
         extra["reasoning_effort"] = reasoning_effort
+    provider = provider or config.DEFAULT_PROVIDER
+    temp = defaults["temperature"] if temperature is None else temperature
+    if provider == "groq":
+        # Fits each request under the per-minute token limit (input + max_tokens)
+        # and falls back to the other model on a 413. See pitchprobe/token_limits.py.
+        from pitchprobe.token_limits import TokenLimitedChatGroq, fallback_for
+
+        return TokenLimitedChatGroq(
+            model=name, temperature=temp, max_tokens=tokens,
+            rate_limiter=get_rate_limiter(), fallback_model=fallback_for(name), **extra,
+        )
     return init_chat_model(
         name,
-        model_provider=provider or config.DEFAULT_PROVIDER,
-        temperature=defaults["temperature"] if temperature is None else temperature,
+        model_provider=provider,
+        temperature=temp,
         max_tokens=tokens,
         rate_limiter=get_rate_limiter(),
         **extra,
