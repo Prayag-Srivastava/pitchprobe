@@ -25,6 +25,7 @@ Try:
 import sys
 
 from pitchprobe.graph import build_graph
+from pitchprobe.graph.runner import exit_on_ctrl_c, run_to_end
 from pitchprobe.middleware import check_startup_input
 from pitchprobe.middleware.cost import CostTracker
 from pitchprobe.middleware.model_selection import ROLE_DEFAULTS, model_for_role
@@ -51,8 +52,12 @@ def main():
     print(f"\n3) Full run for {startup!r} with a ${budget:.2f} budget (approval gate off)\n")
     graph = build_graph(with_approval=False)
     tracker = CostTracker(budget_usd=budget)
-    with tracker:
-        out = graph.invoke({"startup_name": startup}, run_config(startup, tracker=tracker, tags=["part9"]))
+    cfg = run_config(startup, tracker=tracker, tags=["part9"])
+    try:
+        with tracker:
+            out = run_to_end(graph, {"startup_name": startup}, cfg)  # Ctrl+C stops cleanly
+    except KeyboardInterrupt:
+        exit_on_ctrl_c(cfg["configurable"]["thread_id"])
 
     usage = tracker.summary()
     print("\n4) Token usage and cost")

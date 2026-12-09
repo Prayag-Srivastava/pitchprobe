@@ -29,6 +29,7 @@ This script runs one traced analysis and tells you where to find it.
 import sys
 
 from pitchprobe.graph import build_graph
+from pitchprobe.graph.runner import exit_on_ctrl_c, run_to_end
 from pitchprobe.middleware.cost import CostTracker
 from pitchprobe.observability.tracing import configure_tracing, run_config
 
@@ -41,8 +42,11 @@ def main():
 
     tracker = CostTracker()
     cfg = run_config(startup, tracker=tracker, tags=["part10"])
-    with tracker:
-        out = build_graph(with_approval=False).invoke({"startup_name": startup}, cfg)
+    try:
+        with tracker:
+            out = run_to_end(build_graph(with_approval=False), {"startup_name": startup}, cfg)
+    except KeyboardInterrupt:
+        exit_on_ctrl_c(cfg["configurable"]["thread_id"])
 
     print(f"\nRun name: {cfg['run_name']}  thread_id: {cfg['configurable']['thread_id']}")
     print(f"Tokens: {tracker.total_tokens:,}  cost: ${tracker.total_cost:.4f}")

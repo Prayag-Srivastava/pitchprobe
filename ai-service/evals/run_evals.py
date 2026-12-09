@@ -43,8 +43,10 @@ def run_one(graph, startup_name: str) -> dict:
 
     tracker = CostTracker()
     cfg = run_config(startup_name, tracker=tracker, tags=["eval"])
+    from pitchprobe.graph.runner import run_to_end
+
     with tracker:
-        out = graph.invoke({"startup_name": startup_name}, cfg)
+        out = run_to_end(graph, {"startup_name": startup_name}, cfg)  # Ctrl+C stops at once
     out = jsonable(out)
     out["usage"] = tracker.summary()
     return out
@@ -115,7 +117,13 @@ def main() -> None:
     ap.add_argument("--judge", action="store_true", help="add the LLM-as-judge evaluator")
     ap.add_argument("--langsmith", action="store_true", help="run as a LangSmith experiment")
     args = ap.parse_args()
-    (run_langsmith if args.langsmith else run_local)(args.limit, args.judge)
+    try:
+        (run_langsmith if args.langsmith else run_local)(args.limit, args.judge)
+    except KeyboardInterrupt:
+        import os
+
+        print("\n⏹  Evals stopped (Ctrl+C).", flush=True)
+        os._exit(130)  # don't wait for in-flight LLM calls in worker threads
 
 
 if __name__ == "__main__":

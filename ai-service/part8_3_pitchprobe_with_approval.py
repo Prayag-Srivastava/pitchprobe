@@ -43,6 +43,7 @@ def main():
     print("     - when the gate appears, press Ctrl+C, re-run and pick 3 again")
     print("  4. Resume by thread_id")
     print("  5. Analyze any startup")
+    print("\n  Ctrl+C stops a run at any point; finished steps are saved. Resume with option 4.")
 
     choice = input("\nChoose mode (1-5): ").strip()
     if choice == "1":

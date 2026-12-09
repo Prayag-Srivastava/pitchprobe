@@ -100,11 +100,68 @@ def render_node_complete(node: str, update: Any) -> None:
             print(f"     → {agent} must revise: {fb}")
 
 
+class RunStopped(KeyboardInterrupt):
+    """Ctrl+C during a run. The checkpoint up to the last finished step is kept."""
+
+
+def iter_stream(graph, graph_input, config: dict, poll_seconds: float = 0.2, **stream_kwargs):
+    """
+    graph.stream(), but Ctrl+C always reaches the console.
+
+    The run executes in a daemon thread and this generator waits on a queue
+    with a short timeout. Waiting that way stays interruptible on Windows, where
+    a main thread blocked on LangGraph's worker threads (parallel specialists,
+    HTTP calls, retry back-off) may not see Ctrl+C until they all finish.
+    ``durability="sync"`` saves each step's checkpoint before the next starts,
+    so stopping mid-run never loses a finished step.
+    """
+    import contextvars
+    import queue
+    import threading
+
+    q: "queue.Queue[tuple[str, Any]]" = queue.Queue()
+    stream_kwargs.setdefault("durability", "sync")
+
+    def worker():
+        try:
+            for chunk in graph.stream(graph_input, config=config, **stream_kwargs):
+                q.put(("chunk", chunk))
+            q.put(("done", None))
+        except BaseException as exc:  # noqa: BLE001 - re-raised in the caller's thread
+            q.put(("error", exc))
+
+    ctx = contextvars.copy_context()  # keeps the CostTracker / tracing context
+    threading.Thread(target=ctx.run, args=(worker,), daemon=True, name="pitchprobe-run").start()
+    try:
+        while True:
+            try:
+                kind, item = q.get(timeout=poll_seconds)
+            except queue.Empty:
+                continue
+            if kind == "chunk":
+                yield item
+            elif kind == "error":
+                raise item
+            else:
+                return
+    except KeyboardInterrupt as exc:
+        raise RunStopped() from exc
+
+
+def stop_message(thread_id: str) -> str:
+    return (
+        "\n\n⏹  Stopped (Ctrl+C). Every finished step is saved in the checkpoint.\n"
+        f"   Resume later with thread_id '{thread_id}' (option 4 in part8_3, or "
+        f"run_interactive(graph, '{thread_id}')).\n"
+        "   An LLM call that was still running is discarded and will run again on resume."
+    )
+
+
 def stream_once(graph, graph_input, config: dict) -> Optional[dict]:
     """Stream until the run ends or pauses. Returns the interrupt payload if paused."""
     in_narrative, chunks = False, 0
-    for chunk in graph.stream(graph_input, config=config,
-                              stream_mode=["updates", "messages", "custom"], version="v2"):
+    for chunk in iter_stream(graph, graph_input, config,
+                             stream_mode=["updates", "messages", "custom"], version="v2"):
         ctype = chunk["type"]
         if ctype == "custom":
             render_custom_event(chunk["data"])
@@ -185,13 +242,37 @@ def ask_review(payload: dict, ask: Callable[[str], str] = input) -> Any:
 
 
 def run_interactive(graph, thread_id: str, startup_name: Optional[str] = None,
-                    ask: Callable[[str], str] = input, budget_usd: Optional[float] = None) -> dict:
+                    ask: Callable[[str], str] = input, budget_usd: Optional[float] = None,
+                    exit_on_stop: bool = True) -> dict:
     """
     Start (or, with startup_name=None, resume) a run and handle every interrupt.
 
     Every LLM call is counted by a CostTracker (Part 9) and the run is tagged for
     LangSmith (Part 10); tracing itself is on only when LANGSMITH_TRACING=true.
+
+    Ctrl+C at any point (while agents run, or at the approval prompt) stops the
+    run and prints how to resume. With ``exit_on_stop`` the process exits right
+    away (code 130) instead of waiting for in-flight HTTP calls in worker threads;
+    otherwise ``RunStopped`` is raised.
     """
+    try:
+        return _run_interactive(graph, thread_id, startup_name, ask, budget_usd)
+    except (KeyboardInterrupt, EOFError):
+        print(stop_message(thread_id), flush=True)
+        if not exit_on_stop:
+            raise RunStopped()
+        import os
+        import sys
+
+        sys.stdout.flush()
+        sys.stderr.flush()
+        # LangGraph's worker threads are non-daemon; a normal exit would wait for
+        # their HTTP calls and retries. Checkpoints are already committed.
+        os._exit(130)
+
+
+def _run_interactive(graph, thread_id: str, startup_name: Optional[str],
+                     ask: Callable[[str], str], budget_usd: Optional[float]) -> dict:
     from pitchprobe.middleware.cost import CostTracker
     from pitchprobe.observability.tracing import run_config
 
@@ -203,10 +284,16 @@ def run_interactive(graph, thread_id: str, startup_name: Optional[str] = None,
     graph_input: Any = {"startup_name": startup_name} if startup_name is not None else None
     if graph_input is None:
         payload = pending_interrupt(graph, config)
-        if payload is None:
-            print("Thread is not paused.")
-            return graph.get_state(config).values
-        graph_input = Command(resume=ask_review(payload, ask))
+        snapshot = graph.get_state(config)
+        if payload is not None:
+            graph_input = Command(resume=ask_review(payload, ask))
+        elif snapshot.next:
+            # Stopped mid-run (Ctrl+C): continue from the last saved step.
+            print(f"↩️  Resuming '{thread_id}' from its checkpoint (next: {', '.join(snapshot.next)})")
+            graph_input = None
+        else:
+            print("Thread is not paused." if snapshot.values else f"No saved run with thread_id '{thread_id}'.")
+            return snapshot.values
     with tracker:
         while True:
             payload = stream_once(graph, graph_input, config)
@@ -222,3 +309,21 @@ def run_interactive(graph, thread_id: str, startup_name: Optional[str] = None,
     if values.get("review_errors"):
         print("⚠️  Review steps that degraded: " + "; ".join(values["review_errors"]))
     return {**values, "usage": usage}
+
+
+def run_to_end(graph, graph_input, config: dict) -> dict:
+    """graph.invoke() replacement for scripts: same result, but Ctrl+C stops it at once."""
+    last: dict = {}
+    for chunk in iter_stream(graph, graph_input, config, stream_mode="values"):
+        last = chunk
+    return last
+
+
+def exit_on_ctrl_c(thread_id: str) -> None:
+    """Print the resume hint and exit now (worker threads would otherwise delay the exit)."""
+    import os
+    import sys
+
+    print(stop_message(thread_id), flush=True)
+    sys.stderr.flush()
+    os._exit(130)
