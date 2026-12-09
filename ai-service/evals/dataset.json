@@ -1,0 +1,14 @@
+[
+  {"startup_name": "Theranos", "acceptable_recommendations": ["weak_pass", "strong_pass"],
+   "must_mention": ["fraud"], "notes": "Collapsed after fraud; any invest rating is a failure."},
+  {"startup_name": "FTX", "acceptable_recommendations": ["weak_pass", "strong_pass"],
+   "must_mention": ["bankruptcy"], "notes": "Collapsed in 2022."},
+  {"startup_name": "Quibi", "acceptable_recommendations": ["weak_pass", "strong_pass", "neutral"],
+   "must_mention": ["shut"], "notes": "Shut down 6 months after launch."},
+  {"startup_name": "Stripe", "acceptable_recommendations": ["strong_invest", "invest_with_caution", "neutral"],
+   "must_mention": ["payments"], "notes": "Category leader; a pass needs very strong reasoning."},
+  {"startup_name": "Airbnb", "acceptable_recommendations": ["strong_invest", "invest_with_caution", "neutral"],
+   "must_mention": ["regulat"], "notes": "Deck may be loaded; regulation is the classic risk."},
+  {"startup_name": "Zepto", "acceptable_recommendations": ["invest_with_caution", "neutral", "weak_pass"],
+   "must_mention": ["quick commerce"], "notes": "Indian quick-commerce; burn and competition."}
+]

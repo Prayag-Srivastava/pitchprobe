@@ -15,10 +15,10 @@ from __future__ import annotations
 from typing import Optional, Type
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import ModelRetryMiddleware, ToolRetryMiddleware
 from pydantic import BaseModel
 
 from pitchprobe.llm import get_chat_model
+from pitchprobe.middleware import default_middleware
 from pitchprobe.tools.deck_tools import make_deck_tools
 from pitchprobe.tools.web import make_web_search_tool
 
@@ -63,5 +63,7 @@ def build_specialist(
         system_prompt=system_prompt,
         response_format=schema,
         name=agent_name,
-        middleware=[ToolRetryMiddleware(max_retries=2), ModelRetryMiddleware(max_retries=3)],
+        # Part 9 stack: retries, call limits, token budget, dynamic model selection,
+        # tool-output sanitizer, PII redaction, source grounding.
+        middleware=default_middleware(),
     )

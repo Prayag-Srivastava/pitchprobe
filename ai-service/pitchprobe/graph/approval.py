@@ -33,6 +33,7 @@ from langgraph.types import interrupt
 from pydantic import BaseModel
 
 from pitchprobe.graph.formatting import summarize_report
+from pitchprobe.graph.review import review_summary
 from pitchprobe.graph.state import PitchProbeState
 
 APPROVE_WORDS = {"", "y", "yes", "approve", "approved", "ok"}
@@ -105,6 +106,7 @@ def _payload(state: PitchProbeState, error: str | None) -> dict:
             e["name"]: (e["report"].model_dump(mode="json") if isinstance(e["report"], BaseModel) else str(e["report"]))
             for e in reports
         },
+        "review": review_summary(state),
         "options": (
             "Reply 'y' / 'yes' / '' to approve, 'reject' to stop, or any other text to use it as "
             "synthesis instructions. API clients may send {action, instructions, edits}."
