@@ -1,8 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
 import { api } from "@/lib/api";
 import { getSocket } from "@/lib/socket";
 import type { ChatMessage } from "@/lib/types";
+import { AgentAvatar } from "./AgentAvatar";
+import { Icon } from "./Icon";
+
+const PROMPTS = ["What would change your recommendation?", "Summarize the team risks", "What should I ask the founders?"];
 
 export function ChatPanel({ analysisId }: { analysisId: string }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -21,11 +26,10 @@ export function ChatPanel({ analysisId }: { analysisId: string }) {
     return () => { socket.off("chat:token", onToken); };
   }, [analysisId]);
 
-  useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight }); }, [messages, streaming]);
+  useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" }); }, [messages, streaming]);
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault();
-    const text = draft.trim();
+  async function send(text: string) {
+    text = text.trim();
     if (!text) return;
     setDraft("");
     setError(null);
@@ -45,20 +49,35 @@ export function ChatPanel({ analysisId }: { analysisId: string }) {
   }
 
   return (
-    <div className="card stack">
-      <h2>Ask about this report</h2>
+    <section className="panel chat">
+      <header className="panel-head">
+        <h3><Icon name="send" size={15} /> Ask the analyst</h3>
+        <span className="muted small">Answers come from this memo and its evidence, with memory of the conversation</span>
+      </header>
       <div className="chat-log" ref={logRef}>
         {messages.length === 0 && streaming === null && (
-          <p className="muted small">Try “What would change your recommendation?” or “Summarize the team risks.”</p>
+          <div className="chat-empty">
+            {PROMPTS.map((p) => <button key={p} className="chip chip-btn" onClick={() => send(p)}>{p}</button>)}
+          </div>
         )}
-        {messages.map((m) => <div key={m.id} className={`bubble ${m.role}`}>{m.content}</div>)}
-        {streaming !== null && <div className="bubble assistant cursor">{streaming}</div>}
+        {messages.map((m) => (
+          <div key={m.id} className={`chat-msg ${m.role}`}>
+            {m.role === "assistant" && <AgentAvatar id="writer" size={28} status="done" />}
+            <div className="chat-bubble"><ReactMarkdown>{m.content}</ReactMarkdown></div>
+          </div>
+        ))}
+        {streaming !== null && (
+          <div className="chat-msg assistant">
+            <AgentAvatar id="writer" size={28} status="running" />
+            <div className="chat-bubble">{streaming || <span className="typing"><i /><i /><i /></span>}{streaming && <span className="caret" />}</div>
+          </div>
+        )}
       </div>
       {error && <p className="error">{error}</p>}
-      <form className="row" onSubmit={send}>
-        <input style={{ flex: 1, width: "auto" }} placeholder="Ask a follow-up question…" value={draft} onChange={(e) => setDraft(e.target.value)} />
-        <button className="btn-primary" disabled={streaming !== null || !draft.trim()}>Send</button>
+      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(draft); }}>
+        <input placeholder="Ask a follow-up question…" value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <button className="btn btn-primary" disabled={streaming !== null || !draft.trim()}><Icon name="send" size={15} /> Send</button>
       </form>
-    </div>
+    </section>
   );
 }
