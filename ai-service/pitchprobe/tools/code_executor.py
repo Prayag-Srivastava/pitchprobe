@@ -84,6 +84,13 @@ def _limit_resources() -> None:  # pragma: no cover - runs in the child
         pass
 
 
+def _child_env() -> dict:
+    """Minimal environment. Windows needs SYSTEMROOT or the child Python cannot start."""
+    if os.name == "nt":
+        return {k: os.environ[k] for k in ("SYSTEMROOT", "SystemRoot", "TEMP", "TMP") if k in os.environ}
+    return {}
+
+
 def run_python(code: str, timeout: int = TIMEOUT_SECONDS) -> str:
     """Validate and run code; return stdout (and the last expression's value)."""
     code = textwrap.dedent(code).strip()
@@ -108,7 +115,7 @@ def run_python(code: str, timeout: int = TIMEOUT_SECONDS) -> str:
         proc = subprocess.run(
             [sys.executable, "-I", "-S", "-c", code],
             capture_output=True, text=True, timeout=timeout,
-            env={}, cwd=os.path.dirname(os.path.abspath(__file__)) if os.name != "posix" else "/",
+            env=_child_env(), cwd=os.path.dirname(os.path.abspath(__file__)) if os.name != "posix" else "/",
             **kwargs,
         )
     except subprocess.TimeoutExpired:

@@ -27,13 +27,23 @@ _layout: str | None = None  # "package" | "legacy"
 _pool = None
 
 
+def _serde() -> JsonPlusSerializer:
+    """Serializer that may rebuild PitchProbe's report models (newer LangGraph blocks unknown types)."""
+    try:
+        from pitchprobe.graph.checkpoint import allowed_report_types
+
+        return JsonPlusSerializer(pickle_fallback=True, allowed_msgpack_modules=allowed_report_types())
+    except ImportError:  # legacy layout
+        return JsonPlusSerializer(pickle_fallback=True)
+
+
 def get_checkpointer():
     """Create the checkpointer once per process."""
     global _checkpointer, _pool
     with _lock:
         if _checkpointer is not None:
             return _checkpointer
-        serde = JsonPlusSerializer(pickle_fallback=True)
+        serde = _serde()
         if settings.database_url:
             from langgraph.checkpoint.postgres import PostgresSaver
             from psycopg.rows import dict_row

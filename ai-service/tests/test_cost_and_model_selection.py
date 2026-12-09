@@ -61,3 +61,23 @@ def test_model_for_role_env_override_and_reasoning(monkeypatch):
     monkeypatch.setenv("PITCHPROBE_MODEL_CRITIC", "openai/gpt-oss-120b")
     spec = model_for_role("critic")
     assert spec["model"] == "openai/gpt-oss-120b" and spec["reasoning_effort"] == "medium"
+
+
+def test_cost_tracker_is_hashable_and_survives_config_merge():
+    """Regression: @dataclass made CostTracker unhashable, and LangChain merges
+    callback handlers with set(), so every bound model call raised TypeError."""
+    from langchain_core.runnables import RunnableLambda
+
+    t = CostTracker()
+    assert hash(t) == hash(t) and len({t, t}) == 1
+    model = GenericFakeChatModel(messages=iter([_ai("llama-3.3-70b-versatile", 10, 5)]))
+    bound = model.with_config(tags=["nostream"])          # like the supervisor/synth LLMs
+    outer = RunnableLambda(lambda x: bound.invoke(x))      # a node calling a model inside a run
+    with t:
+        out = outer.invoke("hi", config={"callbacks": [t]})
+    assert out.content == "x" and t.total_tokens == 15
+
+
+def test_two_trackers_are_distinct_handlers():
+    a, b = CostTracker(), CostTracker()
+    assert a != b and len({a, b}) == 2

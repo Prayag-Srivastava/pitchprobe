@@ -22,6 +22,14 @@ export interface InterruptPayload {
   specialist_summaries?: string[];
   options?: string | string[];
   reports?: Record<string, unknown> | unknown[];
+  review?: {
+    fact_check?: { reliability: string; counts: Record<string, number>; flagged?: string[] } | null;
+    critic?: { quality: number; issues?: Record<string, string[]> } | null;
+    review_rounds?: number;
+    debates?: { topic: string; winner: string; verdict: string }[];
+    errors?: string[];
+  } | null;
+  error?: string | null;
   [key: string]: unknown;
 }
 

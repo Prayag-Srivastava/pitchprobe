@@ -47,6 +47,8 @@ export function ApprovalPanel({ payload, onDecide }: { payload: InterruptPayload
           {payload.specialist_summaries.map((s, i) => <li key={i}>{s}</li>)}
         </ul>
       )}
+      {payload.error && <p className="error">Your last answer was not accepted: {String(payload.error)}</p>}
+      {payload.review && <ReviewSummary review={payload.review} />}
       {payload.reports && (
         <details>
           <summary>Full specialist reports</summary>
@@ -83,6 +85,37 @@ export function ApprovalPanel({ payload, onDecide }: { payload: InterruptPayload
           Reject
         </button>
       </div>
+    </div>
+  );
+}
+
+type Review = {
+  fact_check?: { reliability: string; counts: Record<string, number>; flagged?: string[] } | null;
+  critic?: { quality: number; issues?: Record<string, string[]> } | null;
+  review_rounds?: number;
+  debates?: { topic: string; winner: string; verdict: string }[];
+  errors?: string[];
+};
+
+/** Fact-check, critic and debate results from the review loop, shown before you approve. */
+function ReviewSummary({ review }: { review: Review }) {
+  const { fact_check: fc, critic, debates = [], errors = [] } = review;
+  return (
+    <div>
+      <h3>Review committee</h3>
+      <ul>
+        {fc && (
+          <li>
+            Fact-check: {fc.reliability} reliability ({Object.entries(fc.counts).map(([k, v]) => `${v} ${k}`).join(", ")})
+          </li>
+        )}
+        {fc?.flagged?.map((f, i) => <li key={`f${i}`}>✗ {f}</li>)}
+        {critic && <li>Critic: {critic.quality}/10 after {review.review_rounds ?? 0} revision round(s)</li>}
+        {debates.map((d, i) => (
+          <li key={`d${i}`}>Debate: {d.topic} → {d.winner}. {d.verdict}</li>
+        ))}
+        {errors.map((e, i) => <li key={`e${i}`} className="error">⚠ {e}</li>)}
+      </ul>
     </div>
   );
 }

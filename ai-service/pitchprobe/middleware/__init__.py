@@ -39,7 +39,10 @@ def default_middleware(
       -> PII redaction on output -> source grounding.
     """
     stack = [
-        ModelRetryMiddleware(max_retries=3),
+        # on_failure="error": after the retries, raise. The default ("continue") turns
+        # the exception into an AI message and the agent then ends with no report
+        # and no visible reason.
+        ModelRetryMiddleware(max_retries=3, on_failure="error"),
         ToolRetryMiddleware(max_retries=2),
         ModelCallLimitMiddleware(run_limit=max_model_calls, exit_behavior="end"),
         ToolCallLimitMiddleware(run_limit=max_tool_calls),

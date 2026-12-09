@@ -75,8 +75,23 @@ def describe_state(graph, thread_id: str) -> dict:
         "validation_message": values.get("validation_message"),
         "specialist_reports": to_jsonable(values.get("specialist_reports") or []),
         "final_report": to_jsonable(values.get("final_report")),
-        "final_summary": values.get("final_summary"),
+        # The Editor's memo is the finished report when the review loop ran;
+        # final_summary stays the field the backend/UI read, so put the memo there.
+        "final_summary": values.get("final_memo") or values.get("final_summary"),
+        "final_memo": values.get("final_memo"),
+        "review": _review(values),
     }
+
+
+def _review(values: dict) -> Any:
+    if not values.get("fact_check") and not values.get("critique"):
+        return None
+    try:
+        from pitchprobe.graph.review import review_summary
+
+        return to_jsonable(review_summary(values))
+    except Exception:  # never break status reads over a summary
+        return None
 
 
 def stream_run(graph, thread_id: str, graph_input: Any) -> Iterator[dict]:
@@ -85,7 +100,15 @@ def stream_run(graph, thread_id: str, graph_input: Any) -> Iterator[dict]:
         if thread_id in _running:
             raise ThreadBusy(thread_id)
         _running.add(thread_id)
-    config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 50}
+    config: dict = {"configurable": {"thread_id": thread_id}, "recursion_limit": 60}
+    tracker = None
+    try:
+        from pitchprobe.middleware.cost import CostTracker
+
+        tracker = CostTracker()
+        config["callbacks"] = [tracker]
+    except ImportError:  # legacy layout
+        pass
     try:
         yield {"type": "run_started", "thread_id": thread_id}
         for chunk in graph.stream(
@@ -130,7 +153,10 @@ def stream_run(graph, thread_id: str, graph_input: Any) -> Iterator[dict]:
                 "status": state["status"],
                 "final_report": state.get("final_report"),
                 "final_summary": state.get("final_summary"),
+                "final_memo": state.get("final_memo"),
+                "review": state.get("review"),
                 "validation_message": state.get("validation_message"),
+                "usage": tracker.summary() if tracker is not None else None,
             }
     except Exception as exc:  # surfaced to the client instead of a broken stream
         log.exception("Run %s failed", thread_id)

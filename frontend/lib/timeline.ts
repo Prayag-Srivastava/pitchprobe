@@ -11,7 +11,11 @@ const LABELS: Record<string, string> = {
   validate: "Validate input",
   supervisor: "Supervisor: plan the analysis",
   approval_gate: "Your approval",
-  synthesizer: "Synthesizer: investment memo",
+  synthesizer: "Writer: investment recommendation",
+  fact_check: "Fact-check agent",
+  critic: "Critic agent",
+  debate: "Debate: bull vs bear",
+  editor: "Editor: final memo",
 };
 
 export const nodeLabel = (node: string) =>

@@ -72,7 +72,17 @@ def make_fact_check_node(agent_factory: Optional[Callable[[], Any]] = None):
     def fact_check(state: dict) -> dict:
         from pitchprobe.agents.fact_check import create_fact_check_agent, run_fact_check
 
+        from pitchprobe.agents._review_common import successful_reports
+
         _emit({"event": "review_started", "agent": "fact_check", "round": state.get("review_round", 0)})
+        if not successful_reports(_reports(state)):
+            # Nothing to verify; don't spend LLM calls on error strings.
+            report = FactCheckReport(claims=[], overall_reliability="low",
+                                     numeric_issues=["skipped: no specialist produced a report"])
+            _emit({"event": "review_complete", "agent": "fact_check", "counts": report.counts(),
+                   "reliability": report.overall_reliability})
+            return {"fact_check": report.model_dump(),
+                    "review_errors": ["fact_check: skipped, every specialist failed (see their errors above)"]}
         try:
             if "agent" not in agent_holder:
                 agent_holder["agent"] = (agent_factory or create_fact_check_agent)()
@@ -100,8 +110,15 @@ def make_critic_node(llm=None, max_rounds: int | None = None):
     def critic(state: dict) -> dict:
         from pitchprobe.agents.critic import run_critic
 
+        from pitchprobe.agents._review_common import successful_reports
+
         rnd = state.get("review_round", 0) or 0
         fc = _load(FactCheckReport, state.get("fact_check"))
+        if not successful_reports(_reports(state)):
+            crit = CritiqueReport(overall_quality=1, agent_critiques=[], contested_points=[])
+            _emit({"event": "review_complete", "agent": "critic", "quality": 1, "revise": [], "contested": []})
+            return {"critique": crit.model_dump(), "revision_feedback": {}, "review_round": rnd,
+                    "review_errors": ["critic: skipped, every specialist failed"]}
         try:
             crit = run_critic(state["startup_name"], _reports(state), fc, review_round=rnd, llm=llm)
             errors = []
@@ -200,7 +217,7 @@ def make_debate_node(**models):
         topics = crit.contested_points if crit else []
         if not topics:
             return {"debates": []}
-        _emit({"event": "debate_started", "topics": topics})
+        _emit({"event": "debate_started", "agent": "debate", "topics": topics})
         try:
             outcomes = run_debates(state["startup_name"], _reports(state), topics,
                                    _load(FactCheckReport, state.get("fact_check")), **models)
@@ -208,7 +225,7 @@ def make_debate_node(**models):
         except Exception as e:
             outcomes, errors = [], [f"debate: {type(e).__name__}: {e}"]
         for o in outcomes:
-            _emit({"event": "debate_verdict", "topic": o.topic, "winner": o.winner,
+            _emit({"event": "debate_verdict", "agent": "debate", "topic": o.topic, "winner": o.winner,
                    "verdict": o.verdict})
         out = {"debates": [o.model_dump() for o in outcomes]}
         if errors:
@@ -265,7 +282,7 @@ def make_editor_node(llm=None):
         except Exception as e:
             fallback = (narrative or str(final_report)) + verification_appendix(fc)
             return {"final_memo": fallback, "review_errors": [f"editor: {type(e).__name__}: {e}"]}
-        _emit({"event": "editor_complete", "softened": len(edited.softened_claims),
+        _emit({"event": "editor_complete", "agent": "editor", "softened": len(edited.softened_claims),
                "fixes": len(edited.consistency_fixes)})
         memo = f"# {state['startup_name']}: {edited.headline}\n\n{edited.memo_markdown}"
         return {"edited_report": edited.model_dump(), "final_memo": memo}

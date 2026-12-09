@@ -24,13 +24,24 @@ def allowed_report_types() -> list[tuple[str, str]]:
     return [(schemas.__name__, n) for n in names] + legacy
 
 
-def sqlite_checkpointer(path: Optional[str] = None):
+def report_serde():
     from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+
+    return JsonPlusSerializer(pickle_fallback=True, allowed_msgpack_modules=allowed_report_types())
+
+
+def memory_checkpointer():
+    """InMemorySaver that may rebuild report models without the 'unregistered type' warning."""
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    return InMemorySaver(serde=report_serde())
+
+
+def sqlite_checkpointer(path: Optional[str] = None):
     from langgraph.checkpoint.sqlite import SqliteSaver
 
     conn = sqlite3.connect(path or config.CHECKPOINT_DB, check_same_thread=False)
-    serde = JsonPlusSerializer(pickle_fallback=True, allowed_msgpack_modules=allowed_report_types())
-    return SqliteSaver(conn=conn, serde=serde)
+    return SqliteSaver(conn=conn, serde=report_serde())
 
 
 def sqlite_store(path: Optional[str] = None):

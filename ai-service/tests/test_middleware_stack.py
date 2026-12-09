@@ -20,7 +20,10 @@ class Report(BaseModel):
 
 class ToolFake(FakeMessagesListChatModel):
     def bind_tools(self, tools: Any, **kwargs: Any):
-        return self
+        # Real chat models return a RunnableBinding here. Returning a binding (not
+        # self) makes LangChain merge callback configs, which is the code path that
+        # crashed with an unhashable CostTracker on the live run.
+        return self.with_config(tags=["bound-tools"])
 
 
 @tool

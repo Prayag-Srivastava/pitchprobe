@@ -61,7 +61,11 @@ class ModelUsage:
         return self.input_tokens + self.output_tokens
 
 
-@dataclass
+# eq=False keeps identity hashing. A plain @dataclass sets __hash__ = None, and
+# LangChain merges callback handlers with set(), so an unhashable tracker made
+# every model call that has bound config (bind_tools, with_config, structured
+# output) raise "TypeError: unhashable type: 'CostTracker'".
+@dataclass(eq=False)
 class CostTracker(BaseCallbackHandler):
     budget_usd: Optional[float] = None
     by_model: dict[str, ModelUsage] = field(default_factory=dict)

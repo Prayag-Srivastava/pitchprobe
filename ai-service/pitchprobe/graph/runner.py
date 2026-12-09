@@ -15,6 +15,22 @@ from langgraph.types import Command
 
 from pitchprobe.graph.synthesizer import NARRATIVE_TAG
 
+
+def ensure_utf8_console() -> None:
+    """
+    Windows: when output is redirected (file, pipe, some IDE consoles) Python falls
+    back to the ANSI code page and the emoji below raise UnicodeEncodeError.
+    Switch stdout/stderr to UTF-8, replacing anything that still can't be shown.
+    """
+    import sys
+
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if (stream.encoding or "").lower().replace("-", "") != "utf8":
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
 NODE_ICONS = {
     "validate": "🔍", "supervisor": "🧠", "market_specialist": "📊", "risk_specialist": "⚠️ ",
     "team_specialist": "👥", "approval_gate": "🛑", "synthesizer": "📝",
@@ -68,10 +84,15 @@ def render_node_complete(node: str, update: Any) -> None:
         print(f"     → {update.get('validation_message')}")
     elif node == "supervisor":
         print(f"     → Specialists chosen: {', '.join(update.get('specialists_to_run', []))}")
+        if str(update.get("supervisor_reasoning", "")).startswith("Supervisor failed"):
+            print(f"     ⚠️  {update['supervisor_reasoning']}")
     elif node.endswith("_specialist"):
         for entry in update.get("specialist_reports") or []:
-            conf = getattr(entry["report"], "confidence", "n/a (failed)")
-            print(f"     → {entry['name']} report delivered (confidence: {conf})")
+            report = entry["report"]
+            if isinstance(report, str):
+                print(f"     ✗ {entry['name']} FAILED: {report}")
+            else:
+                print(f"     → {entry['name']} report delivered (confidence: {getattr(report, 'confidence', '?')})")
     elif node == "approval_gate":
         print(f"     → Reviewer action: {update.get('review_action')}")
     elif node == "critic" and update.get("revision_feedback"):
@@ -126,6 +147,8 @@ def print_interrupt(payload: dict) -> None:
             print(f"     ✗ {f}")
     if review.get("critic"):
         print(f"   Critic quality: {review['critic']['quality']}/10 · revision rounds: {review.get('review_rounds', 0)}")
+    for err in review.get("errors", []):
+        print(f"   ⚠️  {err}")
     for d in review.get("debates", []):
         print(f"   Debate: {d['topic']} → {d['winner']}: {d['verdict']}")
 
@@ -172,6 +195,7 @@ def run_interactive(graph, thread_id: str, startup_name: Optional[str] = None,
     from pitchprobe.middleware.cost import CostTracker
     from pitchprobe.observability.tracing import run_config
 
+    ensure_utf8_console()
     tracker = CostTracker(budget_usd=budget_usd)
     label = startup_name or graph.get_state({"configurable": {"thread_id": thread_id}}).values.get(
         "startup_name", thread_id)

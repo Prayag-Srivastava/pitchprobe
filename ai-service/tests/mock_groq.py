@@ -1,0 +1,128 @@
+"""
+A tiny OpenAI-compatible stand-in for the Groq API, for tests that exercise the
+REAL live code path (ChatGroq, bind_tools, with_structured_output, create_agent,
+callbacks, rate limiter) without an API key.
+
+Behaviour per request:
+  * tools offered and no tool result yet -> call a "research" tool once
+    (list_available_pitch_decks / search_web / check_citations ...)
+  * otherwise, if a tool looks like a structured-output schema -> call it with
+    arguments generated from its JSON schema
+  * response_format json_schema -> JSON content generated from the schema
+  * else plain text
+Usage counts are returned so CostTracker sees tokens.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+RESEARCH_TOOLS = ("list_available_pitch_decks", "search_web", "search_pitch_deck", "check_citations",
+                  "execute_python")
+
+
+def sample(schema: dict, defs: dict, name: str = "x"):
+    if "$ref" in schema:
+        return sample(defs[schema["$ref"].split("/")[-1]], defs, name)
+    for key in ("anyOf", "oneOf", "allOf"):
+        if key in schema:
+            options = [s for s in schema[key] if s.get("type") != "null"] or schema[key]
+            return sample(options[0], defs, name)
+    if "enum" in schema:
+        return schema["enum"][0]
+    t = schema.get("type")
+    if t == "object" or "properties" in schema:
+        props = schema.get("properties", {})
+        return {k: sample(v, defs, k) for k, v in props.items()}
+    if t == "array":
+        return [sample(schema.get("items", {"type": "string"}), defs, name)]
+    if t == "integer":
+        return max(schema.get("minimum", 7), min(schema.get("maximum", 7), 7))
+    if t == "number":
+        return 1.0
+    if t == "boolean":
+        return False
+    if "url" in name or "source" in name:
+        return "https://example.com/evidence"
+    return f"mock {name}"
+
+
+class Handler(BaseHTTPRequestHandler):
+    requests: list = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        Handler.requests.append(body)
+        msgs = body.get("messages", [])
+        tools = body.get("tools") or []
+        names = [t["function"]["name"] for t in tools]
+        had_tool_result = any(m.get("role") == "tool" for m in msgs)
+        message: dict = {"role": "assistant", "content": None}
+
+        research = next((n for n in names if n in RESEARCH_TOOLS), None)
+        structured = next((t["function"] for t in tools if t["function"]["name"] not in RESEARCH_TOOLS), None)
+        rf = body.get("response_format") or {}
+        if research and not had_tool_result:
+            fn = next(t["function"] for t in tools if t["function"]["name"] == research)
+            args = sample(fn.get("parameters", {}), fn.get("parameters", {}).get("$defs", {}))
+            if research == "execute_python":
+                args = {"code": "2+2"}
+            message["tool_calls"] = [{"id": "call_" + uuid.uuid4().hex[:8], "type": "function",
+                                      "function": {"name": research, "arguments": json.dumps(args)}}]
+        elif structured:
+            params = structured.get("parameters", {})
+            message["tool_calls"] = [{"id": "call_" + uuid.uuid4().hex[:8], "type": "function",
+                                      "function": {"name": structured["name"],
+                                                   "arguments": json.dumps(sample(params, params.get("$defs", {})))}}]
+        elif rf.get("type") == "json_schema":
+            schema = rf["json_schema"]["schema"]
+            message["content"] = json.dumps(sample(schema, schema.get("$defs", {})))
+        else:
+            message["content"] = "Mock narrative paragraph about the startup."
+
+        resp = {
+            "id": "chatcmpl-mock", "object": "chat.completion", "created": 0, "model": body.get("model"),
+            "choices": [{"index": 0, "message": message,
+                         "finish_reason": "tool_calls" if message.get("tool_calls") else "stop"}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
+        }
+        if body.get("stream"):
+            return self._stream(resp, message)
+        data = json.dumps(resp).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+    def _stream(self, resp: dict, message: dict) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        base = {k: resp[k] for k in ("id", "object", "created", "model")}
+        base["object"] = "chat.completion.chunk"
+        delta: dict = {"role": "assistant", "content": message.get("content") or ""}
+        if message.get("tool_calls"):
+            delta["tool_calls"] = [{"index": i, **tc} for i, tc in enumerate(message["tool_calls"])]
+        chunks = [
+            {**base, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+            {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": resp["choices"][0]["finish_reason"]}],
+             "x_groq": {"usage": resp["usage"]}, "usage": resp["usage"]},
+        ]
+        for c in chunks:
+            self.wfile.write(f"data: {json.dumps(c)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+
+
+def start() -> tuple[ThreadingHTTPServer, str]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}"

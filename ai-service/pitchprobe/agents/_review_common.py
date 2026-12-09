@@ -83,3 +83,22 @@ def collect_sources(reports: Any) -> dict[str, list[str]]:
         if isinstance(rep, dict):
             out[name] = [s for s in rep.get("sources", []) if isinstance(s, str)]
     return out
+
+
+def failure_reason(result: dict) -> str:
+    """Best explanation for an agent run that ended without a structured response."""
+    messages = (result or {}).get("messages") or []
+    for msg in reversed(messages):
+        if getattr(msg, "type", "") == "ai":
+            text = msg.content if isinstance(msg.content, str) else str(msg.content)
+            if text.strip():
+                return text.strip()[:300]
+            if getattr(msg, "tool_calls", None):
+                return "stopped while still calling tools (call or token limit reached)"
+            break
+    return "the model returned no final answer"
+
+
+def successful_reports(reports: Any) -> dict[str, Any]:
+    """Only the reports that are real structured reports (failed ones are error strings)."""
+    return {k: v for k, v in normalize_reports(reports).items() if isinstance(v, dict)}

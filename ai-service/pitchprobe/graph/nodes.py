@@ -8,6 +8,7 @@ from langgraph.types import Send
 from pitchprobe.agents.registry import SPECIALISTS, SpecialistSpec
 from pitchprobe.agents.schemas import SupervisorDecision
 from pitchprobe.graph.state import CLEAR_REPORTS, PitchProbeState
+from pitchprobe.agents._review_common import failure_reason
 from pitchprobe.graph.review import revision_prompt_suffix
 from pitchprobe.llm import get_chat_model
 from pitchprobe.middleware.guardrails import check_startup_input
@@ -71,7 +72,7 @@ def supervisor(state: PitchProbeState) -> dict:
         chosen = [k for k in dict.fromkeys(decision.specialists_to_run) if k in SPECIALISTS]
         reasoning = decision.reasoning
     except Exception as e:  # fall back to the full panel rather than failing the run
-        chosen, reasoning = [], f"Supervisor failed ({e}); running all specialists."
+        chosen, reasoning = [], f"Supervisor failed ({type(e).__name__}: {e}); running all specialists."
     if not chosen:
         chosen = list(SPECIALISTS)
     return {"specialists_to_run": chosen, "supervisor_reasoning": reasoning}
@@ -93,9 +94,11 @@ def make_specialist_node(spec: SpecialistSpec):
                     + revision_prompt_suffix(state, spec.key)  # set when the Critic sends it back
                 )}]
             })
-            report = result.get("structured_response") or f"[{spec.key} agent failed to produce a report]"
+            report = result.get("structured_response") or (
+                f"[{spec.key} agent failed to produce a report: {failure_reason(result)}]"
+            )
         except Exception as e:
-            report = f"[{spec.key} agent error: {e}]"
+            report = f"[{spec.key} agent error: {type(e).__name__}: {e}]"
         return {"specialist_reports": [{"name": spec.key, "report": report}]}
 
     node.__name__ = spec.node_name

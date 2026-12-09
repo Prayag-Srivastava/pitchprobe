@@ -16,7 +16,6 @@ has to save state to resume from. If none is given, an in-memory one is used.
 
 from __future__ import annotations
 
-from langgraph.checkpoint.memory import InMemorySaver
 import os
 
 from langgraph.graph import END, START, StateGraph
@@ -32,6 +31,7 @@ from pitchprobe.graph.nodes import (
     validate,
 )
 from pitchprobe.graph.review import add_review_loop
+from pitchprobe.graph.checkpoint import memory_checkpointer
 from pitchprobe.graph.state import PitchProbeState
 from pitchprobe.graph.synthesizer import synthesizer
 
@@ -70,7 +70,7 @@ def build_graph(checkpointer=None, store=None, *, with_approval: bool = True,
         builder.add_node("approval_gate", approval_gate)
         builder.add_conditional_edges("approval_gate", route_after_approval, ["synthesizer", END])
         if checkpointer is None and not platform:
-            checkpointer = InMemorySaver()
+            checkpointer = memory_checkpointer()
 
     if with_review:
         # specialists -> fact_check -> critic -> ... -> after_research; synthesizer -> editor -> END
