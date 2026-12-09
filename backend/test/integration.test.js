@@ -119,3 +119,28 @@ test("register -> analyze -> approve -> report -> chat", { skip: !enabled }, asy
   res = await request(app).get("/api/analyses").set(auth);
   assert.equal(res.body.analyses[0].recommendation, "neutral");
 });
+
+
+test("a run where every agent hit the rate limit is FAILED, not COMPLETED", { skip: !enabled }, async () => {
+  const reg = await request(app).post("/api/auth/register").send({ email: "rl@fund.com", password: "password123" });
+  const auth = { Authorization: `Bearer ${reg.body.token}` };
+  const id = (await request(app).post("/api/analyses").set(auth).send({ startupName: "Airbnb" })).body.analysis.id;
+  const health = {
+    outcome: "failed",
+    reason: "Every specialist agent failed, so there is no evidence to base a memo on. The LLM provider's rate limit was hit: wait a minute and run it again.",
+    failed_agents: ["market", "risk", "team"], succeeded_agents: [], errors: ["market: RateLimitError 429"], rate_limited: true,
+  };
+  async function* fakeStream() {
+    yield { type: "run_started" };
+    yield { type: "completed", status: "completed", final_report: null, final_summary: "[Synthesis failed]", health };
+  }
+  const job = await getQueue().getJob(`start-${id}`);
+  await processJob(job, { to: () => ({ emit: () => {} }) }, { streamEvents: fakeStream });
+  const res = await request(app).get(`/api/analyses/${id}`).set(auth);
+  assert.equal(res.body.analysis.status, "failed");
+  assert.equal(res.body.analysis.health.rate_limited, true);
+  assert.match(res.body.analysis.error, /rate limit/);
+  const list = await request(app).get("/api/analyses").set(auth);
+  assert.match(list.body.analyses[0].reason, /rate limit/);
+  assert.equal((await request(app).post(`/api/analyses/${id}/chat`).set(auth).send({ message: "hi" })).status, 409);
+});

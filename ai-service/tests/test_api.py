@@ -110,6 +110,7 @@ def test_full_hitl_flow(client):
     done = ev[-1]
     assert done["type"] == "completed" and done["status"] == "completed"
     assert done["final_report"]["instructions"] == "focus on unit economics"
+    assert done["health"]["outcome"] == "ok"
 
     # resume twice is rejected
     assert client.post("/threads/t1/resume", json={"action": "approve"}).status_code == 409

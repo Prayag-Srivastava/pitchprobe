@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AgentTimeline } from "@/components/AgentTimeline";
 import { ApprovalPanel, type Decision } from "@/components/ApprovalPanel";
 import { ChatPanel } from "@/components/ChatPanel";
+import { OutcomeBanner } from "@/components/OutcomeBanner";
 import { ReportView } from "@/components/ReportView";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api } from "@/lib/api";
@@ -92,7 +93,7 @@ export default function AnalysisPage() {
           {analysis.status === "awaiting_approval" && analysis.interrupt && (
             <ApprovalPanel payload={analysis.interrupt} onDecide={decide} />
           )}
-          {narrative && analysis.status !== "completed" && (
+          {narrative && live && (
             <div className="card">
               <h2>Live briefing</h2>
               <div className={`narrative ${live ? "cursor" : ""}`}>{narrative}</div>
@@ -105,13 +106,13 @@ export default function AnalysisPage() {
               </p>
             </div>
           )}
-          {analysis.status === "failed" && (
-            <div className="card"><p className="error">The analysis failed: {analysis.error}</p></div>
+          {(analysis.status === "failed" || analysis.status === "degraded" || analysis.status === "rejected") && (
+            <OutcomeBanner analysis={analysis} />
           )}
           {analysis.status === "invalid" && (
             <div className="card"><p className="error">{analysis.final_summary ?? "The startup name was rejected."}</p></div>
           )}
-          {analysis.status === "completed" && (
+          {(analysis.status === "completed" || analysis.status === "degraded") && (
             <>
               <ReportView report={analysis.final_report} summary={analysis.final_summary} />
               <ChatPanel analysisId={analysis.id} />

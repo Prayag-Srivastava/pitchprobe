@@ -1,6 +1,7 @@
 // Turns AI-service stream events into DB writes + Socket.io broadcasts.
 // Used by the worker (analysis runs). `emitter` is anything with .to(room).emit(): io or a redis Emitter.
 import { query } from "./db.js";
+import { describeError, statusForCompletion, TERMINAL_STATUSES } from "./outcome.js";
 import { appendNarrative, clearNarrative, invalidateAnalysis } from "./redis.js";
 
 export const room = (analysisId) => `analysis:${analysisId}`;
@@ -12,10 +13,10 @@ export async function setStatus(emitter, analysisId, status, fields = {}) {
   const sets = ["status = $2", "updated_at = now()"];
   const params = [analysisId, status];
   for (const [col, val] of Object.entries(fields)) {
-    params.push(col === "interrupt" || col === "final_report" ? JSON.stringify(val) : val);
+    params.push(["interrupt", "final_report", "health"].includes(col) ? JSON.stringify(val) : val);
     sets.push(`${col} = $${params.length}`);
   }
-  if (status === "completed" || status === "invalid" || status === "failed") sets.push("completed_at = now()");
+  if (TERMINAL_STATUSES.has(status)) sets.push("completed_at = now()");
   await query(`UPDATE analyses SET ${sets.join(", ")} WHERE id = $1`, params);
   await invalidateAnalysis(analysisId);
   emitter.to(room(analysisId)).emit("analysis:status", { analysisId, status, ...fields });
@@ -40,16 +41,20 @@ export async function handleEvent(emitter, analysisId, event) {
     return "interrupt";
   }
   if (type === "completed") {
-    await setStatus(emitter, analysisId, event.status === "invalid" ? "invalid" : "completed", {
+    const health = event.health ?? null;
+    const status = statusForCompletion(event.status, health);
+    await setStatus(emitter, analysisId, status, {
       interrupt: null,
       final_report: event.final_report ?? null,
       final_summary: event.final_summary ?? event.validation_message ?? null,
+      health,
+      error: status === "failed" ? health?.reason ?? null : null,
     });
     await clearNarrative(analysisId);
     return "completed";
   }
   if (type === "error") {
-    await setStatus(emitter, analysisId, "failed", { error: String(event.message).slice(0, 2000) });
+    await setStatus(emitter, analysisId, "failed", { error: describeError(event.message, event.rate_limited) });
     return "error";
   }
   return null;
