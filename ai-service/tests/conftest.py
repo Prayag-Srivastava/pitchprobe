@@ -11,6 +11,8 @@ os.environ.setdefault("GROQ_API_KEY", "test-key")
 os.environ.setdefault("TAVILY_API_KEY", "test-key")
 os.environ.setdefault("GOOGLE_API_KEY", "test-key")
 os.environ["LANGSMITH_TRACING"] = "false"
+os.environ.setdefault("DATABASE_URL", "")
+os.environ.setdefault("AI_SERVICE_API_KEY", "")
 
 
 def pytest_addoption(parser):

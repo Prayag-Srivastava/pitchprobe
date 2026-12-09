@@ -1,0 +1,11 @@
+# AI service HTTP layer (Part 12) + production checkpointer (Part 14).
+# Install with:  pip install -r requirements.txt -r requirements-api.txt
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+langgraph-checkpoint-postgres>=3.0
+langgraph-checkpoint-sqlite>=3.0
+psycopg[binary,pool]>=3.2
+# tests
+pytest>=8
+httpx>=0.27

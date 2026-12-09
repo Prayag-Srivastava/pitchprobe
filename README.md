@@ -35,7 +35,7 @@ validate → supervisor → [market | risk | team]          Research (parallel)
 - ChromaDB (vector store)
 - Tavily (web search)
 
-**Infrastructure (in progress):**
+**Infrastructure:**
 - FastAPI (AI service)
 - Express.js + Socket.io (backend)
 - Next.js (frontend)
@@ -59,7 +59,11 @@ validate → supervisor → [market | risk | team]          Research (parallel)
 | 5+ | Six-agent review loop (fact-check, critic, debate, editor) | ✅ Complete |
 | 9 | Production features (middleware, guardrails, cost) | ✅ Complete |
 | 10 | Observability (LangSmith, tests, evals) | ✅ Complete |
-| 11-15 | Backend, frontend, deployment | ⏳ Planned |
+| 11 | MCP integrations (optional) | ⏳ Planned |
+| 12 | Backend (FastAPI wrapper, Express, Socket.io, BullMQ) | ✅ Complete |
+| 13 | Frontend (Next.js, live agent feed, report viewer, chat) | ✅ Complete |
+| 14 | Database & storage (Postgres, Redis, Chroma, S3) | ✅ Complete |
+| 15 | Deployment & HLD (Docker, Render/Railway, CI) | ✅ Complete |
 
 ## Code Layout (ai-service/)
 
@@ -128,3 +132,12 @@ python -m evals.run_evals --limit 2
 pytest
 # Live smoke tests (real API calls)
 pytest --live -m live
+```
+
+## Full stack (Parts 12–15)
+
+PitchProbe now runs as a web app: Next.js frontend → Express + Socket.io + BullMQ backend → FastAPI
+wrapper around the LangGraph agents, with Postgres (app data + LangGraph checkpoints), Redis and Chroma.
+
+- Run it: [docs/RUNNING.md](docs/RUNNING.md) (`docker compose up --build`)
+- Architecture and diagrams: [docs/HLD.md](docs/HLD.md)

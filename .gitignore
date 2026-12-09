@@ -66,4 +66,13 @@ Thumbs.db
 *.db
 *.db-shm
 *.db-wal
-pitchprobe_checkpoints.dbai-service/evals/results/
+pitchprobe_checkpoints.db
+ai-service/evals/results/
+# Node / Next.js
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+backend/uploads/
+coverage/
+dump.rdb

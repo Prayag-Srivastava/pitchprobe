@@ -1,0 +1,81 @@
+# Local full stack:  cp ai-service/.env.example ai-service/.env  (add GROQ/GOOGLE/TAVILY keys), then
+#   docker compose up --build        -> http://localhost:3000
+name: pitchprobe
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql://pitchprobe:pitchprobe@postgres:5432/pitchprobe
+  REDIS_URL: redis://redis:6379
+  AI_SERVICE_URL: http://ai-service:8000
+  AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:-dev-internal-key}
+  JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me}
+  CORS_ORIGINS: http://localhost:3000
+  UPLOAD_DIR: /data/uploads
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: pitchprobe
+      POSTGRES_PASSWORD: pitchprobe
+      POSTGRES_DB: pitchprobe
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pitchprobe"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  ai-service:
+    build: ./ai-service
+    env_file: ./ai-service/.env
+    environment:
+      DATABASE_URL: postgresql://pitchprobe:pitchprobe@postgres:5432/pitchprobe
+      AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:-dev-internal-key}
+    volumes:
+      - chroma:/app/chroma_db_advanced   # Chroma persists on a volume (embedded mode)
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["8000:8000"]
+
+  backend:
+    build: ./backend
+    environment: *backend-env
+    volumes: [uploads:/data/uploads]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      ai-service: { condition: service_started }
+    ports: ["4000:4000"]
+
+  worker:
+    build: ./backend
+    command: ["node", "src/worker.js"]
+    environment: *backend-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      ai-service: { condition: service_started }
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:4000
+    depends_on: [backend]
+    ports: ["3000:3000"]
+
+volumes:
+  pgdata:
+  redisdata:
+  chroma:
+  uploads:
