@@ -33,7 +33,6 @@ Known Groq limitation (discovered in 6.2):
     is sparse
 """
 
-from pyexpat.errors import messages
 import sys
 from dotenv import load_dotenv
 

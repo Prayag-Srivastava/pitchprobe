@@ -47,6 +47,7 @@ logs/
 
 # Test/diagnostic temp files
 test_*.py
+!ai-service/tests/test_*.py
 diagnose_*.py
 
 # Build artifacts
