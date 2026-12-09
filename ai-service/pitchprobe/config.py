@@ -40,3 +40,9 @@ WEB_SEARCH_MAX_RESULTS = int(os.getenv("PITCHPROBE_WEB_MAX_RESULTS", "5"))
 
 # --- Persistence -----------------------------------------------------------
 CHECKPOINT_DB = _path("PITCHPROBE_CHECKPOINT_DB", "pitchprobe_checkpoints.db")
+
+# --- MCP (Part 11, optional) -----------------------------------------------
+# External MCP servers whose tools are added to the agents. Off when both are empty.
+# PITCHPROBE_MCP_SERVERS takes inline JSON, PITCHPROBE_MCP_CONFIG a path to a JSON file.
+MCP_SERVERS_JSON = os.getenv("PITCHPROBE_MCP_SERVERS", "")
+MCP_CONFIG_PATH = _path("PITCHPROBE_MCP_CONFIG", "") if os.getenv("PITCHPROBE_MCP_CONFIG") else ""
