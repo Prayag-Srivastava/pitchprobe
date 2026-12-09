@@ -1,0 +1,76 @@
+export type AnalysisStatus =
+  | "queued" | "running" | "awaiting_approval" | "resuming" | "completed" | "invalid" | "failed";
+
+export interface FinalReport {
+  startup_name?: string;
+  executive_summary?: string;
+  investment_recommendation?: string;
+  confidence_in_recommendation?: string;
+  key_strengths?: string[];
+  key_concerns?: string[];
+  red_flags?: string[];
+  cross_cutting_insights?: string[];
+  due_diligence_next_steps?: string[];
+  overall_reasoning?: string;
+  [key: string]: unknown;
+}
+
+export interface InterruptPayload {
+  type?: string;
+  question?: string;
+  startup_name?: string;
+  specialist_summaries?: string[];
+  options?: string | string[];
+  reports?: Record<string, unknown> | unknown[];
+  [key: string]: unknown;
+}
+
+export interface Analysis {
+  id: string;
+  startup_name: string;
+  status: AnalysisStatus;
+  interrupt: InterruptPayload | null;
+  final_report: FinalReport | null;
+  final_summary: string | null;
+  error: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface AnalysisListItem {
+  id: string;
+  startup_name: string;
+  status: AnalysisStatus;
+  created_at: string;
+  recommendation: string | null;
+}
+
+export interface AgentEvent {
+  type: string;
+  node?: string | null;
+  text?: string;
+  [key: string]: unknown;
+}
+
+export interface StoredEvent {
+  id: number;
+  type: string;
+  node: string | null;
+  payload: AgentEvent;
+  created_at: string;
+}
+
+export interface ChatMessage {
+  id: number | string;
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface DocumentItem {
+  id: string;
+  document_name: string;
+  size_bytes: number;
+  pages: number | null;
+  chunks: number | null;
+  created_at: string;
+}

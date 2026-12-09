@@ -75,3 +75,11 @@ python part3_advanced_pitch_deck_analyzer.py
 
 # Run the full multi-agent streaming system
 python part6_6_full_streaming_pitchprobe.py
+
+## Full stack (Parts 12–15)
+
+PitchProbe now runs as a web app: Next.js frontend → Express + Socket.io + BullMQ backend → FastAPI
+wrapper around the LangGraph agents, with Postgres (app data + LangGraph checkpoints), Redis and Chroma.
+
+- Run it: [docs/RUNNING.md](docs/RUNNING.md) (`docker compose up --build`)
+- Architecture and diagrams: [docs/HLD.md](docs/HLD.md)

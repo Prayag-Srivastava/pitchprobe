@@ -47,6 +47,7 @@ logs/
 
 # Test/diagnostic temp files
 test_*.py
+!ai-service/tests/test_*.py
 diagnose_*.py
 
 # Build artifacts
@@ -66,3 +67,11 @@ Thumbs.db
 *.db-shm
 *.db-wal
 pitchprobe_checkpoints.db
+# Node / Next.js
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+backend/uploads/
+coverage/
+dump.rdb
