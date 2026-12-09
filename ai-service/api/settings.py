@@ -40,6 +40,8 @@ class Settings:
     # Model for the post-analysis Q&A chat. GUESS: same Groq model the agents use.
     chat_model: str = field(default_factory=lambda: os.getenv("CHAT_MODEL") or _default_chat_model())
     chat_history_window: int = field(default_factory=lambda: int(os.getenv("CHAT_HISTORY_WINDOW", "20")))
+    # Startup: how many ~5 s waits for Postgres before giving up (~2.5 min by default).
+    db_connect_retries: int = field(default_factory=lambda: int(os.getenv("DB_CONNECT_RETRIES", "30")))
     max_upload_mb: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_MB", "25")))
 
 

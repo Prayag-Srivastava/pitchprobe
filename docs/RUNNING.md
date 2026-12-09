@@ -17,10 +17,26 @@ docker compose up --build
 # open http://localhost:3000, register, run an analysis
 ```
 
+Postgres and Redis stay inside the Docker network and are not published to your machine, so they
+can't clash with another project's database or Redis. Only the frontend (3000), backend (4000) and
+AI service (8000) are published. To move those, set `FRONTEND_PORT`, `BACKEND_PORT` or
+`AI_SERVICE_PORT`, for example `BACKEND_PORT=4100 docker compose up --build`.
+
+### Troubleshooting
+
+- **`getaddrinfo ENOTFOUND postgres` / `failed to resolve host 'postgres'`** usually means an earlier
+  `up` failed half-way and left containers attached to an old network. Run
+  `docker compose down --remove-orphans`, then `docker compose up --build`. Your data volumes are kept.
+- **`port is already allocated`**: another app is using 3000, 4000 or 8000. Stop it or pick other
+  ports with the variables above.
+- The backend, worker and AI service now wait for Postgres (about 2.5 minutes, `DB_CONNECT_RETRIES`)
+  and Compose restarts them if they still exit, so a slow database start fixes itself.
+
 ## Option B: run services by hand (best for development)
 
 ```bash
-docker compose up -d postgres redis
+# publish Postgres + Redis on localhost (use POSTGRES_HOST_PORT / REDIS_HOST_PORT if 5432/6379 are taken)
+docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d postgres redis
 
 # AI service
 cd ai-service

@@ -2,12 +2,13 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { pool } from "./db.js";
+import { pool, waitForDb } from "./db.js";
 import { logger } from "./logger.js";
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "migrations");
 
 export async function migrate() {
+  await waitForDb({ log: logger });
   const client = await pool.connect();
   try {
     await client.query("SELECT pg_advisory_lock(727274)"); // server + worker may boot together

@@ -1,9 +1,20 @@
 import { Redis } from "ioredis";
 import { config } from "./config.js";
+import { logger } from "./logger.js";
 
 // BullMQ requires maxRetriesPerRequest: null on its connections.
+// ioredis reconnects on its own; the handler keeps a Redis that is still starting from
+// printing "Unhandled error event" stack traces.
 export function createRedis(opts = {}) {
-  return new Redis(config.redisUrl, { maxRetriesPerRequest: null, ...opts });
+  const client = new Redis(config.redisUrl, { maxRetriesPerRequest: null, ...opts });
+  let last = "";
+  client.on("error", (err) => {
+    const msg = err.code || err.message;
+    if (msg !== last) logger.warn(`Redis: ${msg} (retrying)`);
+    last = msg;
+  });
+  client.on("ready", () => (last = ""));
+  return client;
 }
 
 export const redis = createRedis();
