@@ -43,11 +43,32 @@ PitchProbe is a multi-agent AI system that analyzes startups for venture capital
 | 4 | Single-agent deep dive | ✅ Complete |
 | 5 | Multi-agent with LangGraph | ✅ Complete |
 | 6 | Streaming | ✅ Complete |
-| 7 | Memory & persistence | 🚧 Next |
-| 8 | Human-in-the-loop | ⏳ Planned |
-| 9 | Production features | ⏳ Planned |
+| 7 | Memory & persistence | ✅ Complete |
+| 8 | Human-in-the-loop (approve / steer / edit / reject) | ✅ Complete |
+| 9 | Production features | 🚧 Next |
 | 10 | Observability (LangSmith) | ⏳ Planned |
 | 11-15 | Backend, frontend, deployment | ⏳ Planned |
+
+## Code Layout (ai-service/)
+
+```
+pitchprobe/                 core package (import has no side effects)
+  config.py                 settings from env / .env
+  llm.py                    get_chat_model(role): cached model factory
+  tools/                    stream events, Chroma retrieval, deck + web tools
+  agents/                   report schemas, market / risk / team agents, registry
+  graph/                    state, nodes, approval gate, synthesizer, builder,
+                            SQLite checkpointer, console runner
+pitchprobe_agents/          legacy import path (re-exports from pitchprobe)
+partN_*.py                  learning-path demos, Parts 1-8
+tests/                      offline tests (fake LLMs, no API keys)
+```
+
+```python
+from pitchprobe.graph import build_graph
+from pitchprobe.graph.checkpoint import sqlite_checkpointer
+graph = build_graph(checkpointer=sqlite_checkpointer())   # with_approval=True by default
+```
 
 ## Setup
 
@@ -62,9 +83,7 @@ python -m venv venv
 # source venv/bin/activate  # macOS/Linux
 
 # Install dependencies
-pip install langchain langchain-core langchain-community langchain-chroma chromadb \
-            langchain-text-splitters langchain-google-genai langchain-tavily \
-            langchain-groq langgraph pypdf python-dotenv pydantic
+pip install -r requirements.txt
 
 # Configure API keys
 cp .env.example .env
@@ -75,3 +94,9 @@ python part3_advanced_pitch_deck_analyzer.py
 
 # Run the full multi-agent streaming system
 python part6_6_full_streaming_pitchprobe.py
+
+# Run it with the human approval gate (approve / steer / edit / reject)
+python part8_3_pitchprobe_with_approval.py
+
+# Offline tests
+pytest

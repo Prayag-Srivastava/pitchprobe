@@ -1,0 +1,90 @@
+"""validate, supervisor and specialist nodes, plus their routers."""
+
+from __future__ import annotations
+
+from langchain_core.messages import HumanMessage, SystemMessage
+from langgraph.types import Send
+
+from pitchprobe.agents.registry import SPECIALISTS, SpecialistSpec
+from pitchprobe.agents.schemas import SupervisorDecision
+from pitchprobe.graph.state import CLEAR_REPORTS, PitchProbeState
+from pitchprobe.llm import get_chat_model
+
+MAX_NAME_LEN = 100
+
+SUPERVISOR_PROMPT = (
+    "You are a Supervisor in a startup due diligence system. "
+    "Decide which specialists analyze the startup IN PARALLEL. "
+    "Available: 'market' (market research and competitive landscape), "
+    "'risk' (regulatory, financial, operational and market risks), "
+    "'team' (founding team background and expertise). "
+    "For most startups run ALL THREE. Only skip one when it clearly does not apply."
+)
+
+
+def validate(state: PitchProbeState) -> dict:
+    """Check the input and reset per-run fields, so a re-run on the same thread starts clean."""
+    name = (state.get("startup_name") or "").strip()
+    reset = {
+        "specialist_reports": CLEAR_REPORTS,
+        "review_action": None,
+        "synthesis_custom_instructions": None,
+        "review_edits": None,
+        "final_report": None,
+        "final_summary": "",
+        "narrative": "",
+    }
+    if not name:
+        return {**reset, "is_valid": False, "validation_message": "Invalid: empty name"}
+    if len(name) > MAX_NAME_LEN:
+        return {**reset, "is_valid": False, "validation_message": "Invalid: name too long"}
+    return {**reset, "startup_name": name, "is_valid": True, "validation_message": "Valid"}
+
+
+def route_after_validation(state: PitchProbeState) -> str:
+    return "valid" if state.get("is_valid") else "invalid"
+
+
+def _supervisor_llm():
+    return (
+        get_chat_model("supervisor")
+        .with_config({"tags": ["nostream"]})
+        .with_structured_output(SupervisorDecision)
+    )
+
+
+def supervisor(state: PitchProbeState) -> dict:
+    try:
+        decision: SupervisorDecision = _supervisor_llm().invoke([
+            SystemMessage(content=SUPERVISOR_PROMPT),
+            HumanMessage(content=f"Startup to analyze: {state['startup_name']}"),
+        ])
+        chosen = [k for k in dict.fromkeys(decision.specialists_to_run) if k in SPECIALISTS]
+        reasoning = decision.reasoning
+    except Exception as e:  # fall back to the full panel rather than failing the run
+        chosen, reasoning = [], f"Supervisor failed ({e}); running all specialists."
+    if not chosen:
+        chosen = list(SPECIALISTS)
+    return {"specialists_to_run": chosen, "supervisor_reasoning": reasoning}
+
+
+def route_to_specialists(state: PitchProbeState) -> list[Send]:
+    return [
+        Send(SPECIALISTS[key].node_name, {"startup_name": state["startup_name"]})
+        for key in state["specialists_to_run"]
+    ]
+
+
+def make_specialist_node(spec: SpecialistSpec):
+    def node(state: PitchProbeState) -> dict:
+        try:
+            result = spec.get_agent().invoke({
+                "messages": [{"role": "user", "content": spec.task.format(startup=state["startup_name"])}]
+            })
+            report = result.get("structured_response") or f"[{spec.key} agent failed to produce a report]"
+        except Exception as e:
+            report = f"[{spec.key} agent error: {e}]"
+        return {"specialist_reports": [{"name": spec.key, "report": report}]}
+
+    node.__name__ = spec.node_name
+    return node
