@@ -4,15 +4,26 @@
 
 ## What It Is
 
-PitchProbe is a multi-agent AI system that analyzes startups for venture capital due diligence. It coordinates specialized AI agents (Market Research, Risk Analysis, Team Analysis) to produce structured investment recommendations grounded in pitch deck content and real-time web research.
+PitchProbe is a multi-agent AI system that analyzes startups for venture capital due diligence. Six kinds of agents work as an investment committee: Research specialists (market, risk, team) gather evidence from pitch decks and the web, a Fact-Check agent verifies their claims and citations, a Critic sends weak reports back for revision and flags contested questions for a bull-vs-bear Debate, a Writer synthesizes the recommendation, and an Editor turns it into a publishable memo.
 
 ## Architecture
+
+```
+validate → supervisor → [market | risk | team]          Research (parallel)
+         → fact_check → critic ─┬→ back to specialists   (major issues, max 1 round)
+                                ├→ debate                 (bull vs bear, judge rules)
+                                └→ approval_gate 🛑       (human: approve / steer / edit / reject)
+         → synthesizer (Writer) → editor → final memo
+```
+
+- **Review loop:** Fact-Check (citation checker + web + code executor), Critic, Debate and Editor agents
 
 - **Multi-Agent Orchestration:** LangGraph supervisor pattern with parallel specialist agents
 - **Document-Aware RAG:** ChromaDB + Gemini embeddings with metadata filtering
 - **Live Streaming:** Real-time progress events and token-level narrative streaming
 - **Dual-LLM Synthesis:** Structured data layer + streamed narrative layer
-- **Production Patterns:** Middleware, retry logic, graceful degradation, score thresholding
+- **Production Patterns:** middleware stack (retries, call limits, token budget, dynamic model selection, PII redaction), guardrails (input validation, prompt-injection sanitizer, source grounding), rate limiting, token and cost tracking, node retry policies, graceful degradation
+- **Observability:** LangSmith tracing, LangGraph Studio, offline pytest suite, eval set with code and LLM-as-judge evaluators
 
 ## Tech Stack
 
@@ -45,8 +56,9 @@ PitchProbe is a multi-agent AI system that analyzes startups for venture capital
 | 6 | Streaming | ✅ Complete |
 | 7 | Memory & persistence | ✅ Complete |
 | 8 | Human-in-the-loop (approve / steer / edit / reject) | ✅ Complete |
-| 9 | Production features | 🚧 Next |
-| 10 | Observability (LangSmith) | ⏳ Planned |
+| 5+ | Six-agent review loop (fact-check, critic, debate, editor) | ✅ Complete |
+| 9 | Production features (middleware, guardrails, cost) | ✅ Complete |
+| 10 | Observability (LangSmith, tests, evals) | ✅ Complete |
 | 11-15 | Backend, frontend, deployment | ⏳ Planned |
 
 ## Code Layout (ai-service/)
@@ -56,11 +68,17 @@ pitchprobe/                 core package (import has no side effects)
   config.py                 settings from env / .env
   llm.py                    get_chat_model(role): cached model factory
   tools/                    stream events, Chroma retrieval, deck + web tools
-  agents/                   report schemas, market / risk / team agents, registry
-  graph/                    state, nodes, approval gate, synthesizer, builder,
-                            SQLite checkpointer, console runner
+  agents/                   report schemas, market / risk / team agents, registry,
+                            fact_check / critic / debate / editor review agents
+  tools/                    + code_executor (sandboxed math), citation_checker
+  middleware/               Part 9: guardrails, cost tracking, model selection, rate limit
+  observability/            Part 10: LangSmith run config
+  graph/                    state, nodes, review loop, approval gate, synthesizer,
+                            builder, SQLite checkpointer, console runner
+  studio.py                 entry point for `langgraph dev` (langgraph.json)
+evals/                      dataset + evaluators + runner (local or LangSmith)
 pitchprobe_agents/          legacy import path (re-exports from pitchprobe)
-partN_*.py                  learning-path demos, Parts 1-8
+partN_*.py                  learning-path demos, Parts 1-10
 tests/                      offline tests (fake LLMs, no API keys)
 ```
 
@@ -98,5 +116,15 @@ python part6_6_full_streaming_pitchprobe.py
 # Run it with the human approval gate (approve / steer / edit / reject)
 python part8_3_pitchprobe_with_approval.py
 
-# Offline tests
+# Part 9: production layer (guardrails, cost per model, budget-aware model choice)
+python part9_production_features.py "Stripe" 0.20
+
+# Part 10: traced run (set LANGSMITH_* in .env), Studio, evals
+python part10_observability.py
+langgraph dev                       # needs: pip install -U "langgraph-cli[inmem]"
+python -m evals.run_evals --limit 2
+
+# Offline tests (no API keys)
 pytest
+# Live smoke tests (real API calls)
+pytest --live -m live

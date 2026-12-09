@@ -36,6 +36,13 @@ def merge_reports(
     return list(merged.values())
 
 
+def merge_errors(existing: Optional[list[str]], update: Optional[list[str]]) -> list[str]:
+    """Reducer for review_errors: None clears (validate does this), lists append."""
+    if update is None:
+        return []
+    return [*(existing or []), *update]
+
+
 class PitchProbeState(TypedDict, total=False):
     startup_name: str
     is_valid: bool
@@ -47,7 +54,16 @@ class PitchProbeState(TypedDict, total=False):
     review_action: Optional[str]  # approve | instructions | edit | reject
     synthesis_custom_instructions: Optional[str]
     review_edits: Optional[dict[str, dict[str, Any]]]
+    # Review loop (Fact-Check -> Critic -> Debate; see graph/review.py). Plain dicts.
+    fact_check: Optional[dict]
+    critique: Optional[dict]
+    review_round: int
+    revision_feedback: dict[str, str]
+    debates: list[dict]
+    review_errors: Annotated[list[str], merge_errors]
     # Output
     final_report: Optional[FinalInvestmentReport]
     final_summary: str
     narrative: str
+    edited_report: Optional[dict]   # Editor output
+    final_memo: str                 # publishable Markdown memo

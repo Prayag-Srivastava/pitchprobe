@@ -18,6 +18,7 @@ from pitchprobe.graph.synthesizer import NARRATIVE_TAG
 NODE_ICONS = {
     "validate": "🔍", "supervisor": "🧠", "market_specialist": "📊", "risk_specialist": "⚠️ ",
     "team_specialist": "👥", "approval_gate": "🛑", "synthesizer": "📝",
+    "fact_check": "🔎", "critic": "🧐", "debate": "⚔️ ", "editor": "✏️ ",
 }
 AGENT_ICONS = {"market": "📊", "risk": "⚠️ ", "team": "👥"}
 
@@ -39,6 +40,21 @@ def render_custom_event(event: dict) -> None:
         print(f"  {icon} [{agent}] 🌐 Web search: '{event.get('query')}'")
     elif etype == "web_search_complete":
         print(f"     ↳ Got {event.get('results_count', '?')} results")
+    elif etype == "review_started":
+        print(f"  🔎 [{agent}] reviewing (round {event.get('round', 0) + 1})...")
+    elif etype == "review_complete" and agent == "fact_check":
+        print(f"     ↳ claims: {event.get('counts')} · reliability {event.get('reliability')}")
+    elif etype == "review_complete" and agent == "critic":
+        revise = event.get("revise") or []
+        print(f"     ↳ quality {event.get('quality')}/10"
+              + (f" · sending back: {', '.join(revise)}" if revise else "")
+              + (f" · contested: {len(event.get('contested') or [])}" if event.get("contested") else ""))
+    elif etype == "debate_started":
+        print(f"  ⚔️  Debating: {'; '.join(event.get('topics', []))}")
+    elif etype == "debate_verdict":
+        print(f"     ↳ {event.get('topic')}: {event.get('winner')} wins. {event.get('verdict')}")
+    elif etype == "editor_complete":
+        print(f"  ✏️  Editor softened {event.get('softened')} claim(s), fixed {event.get('fixes')} inconsistency(ies)")
     else:
         print(f"  {icon} [{agent}] {etype}: {event}")
 
@@ -58,6 +74,9 @@ def render_node_complete(node: str, update: Any) -> None:
             print(f"     → {entry['name']} report delivered (confidence: {conf})")
     elif node == "approval_gate":
         print(f"     → Reviewer action: {update.get('review_action')}")
+    elif node == "critic" and update.get("revision_feedback"):
+        for agent, fb in update["revision_feedback"].items():
+            print(f"     → {agent} must revise: {fb}")
 
 
 def stream_once(graph, graph_input, config: dict) -> Optional[dict]:
@@ -99,6 +118,16 @@ def print_interrupt(payload: dict) -> None:
     print(f"\n   {payload.get('question')}\n   Startup: {payload.get('startup_name')}\n\n   Specialist summaries:")
     for s in payload.get("specialist_summaries", []):
         print(f"     • {s}")
+    review = payload.get("review") or {}
+    if review.get("fact_check"):
+        fc = review["fact_check"]
+        print(f"\n   Fact-check: reliability {fc['reliability']} · {fc['counts']}")
+        for f in fc.get("flagged", [])[:5]:
+            print(f"     ✗ {f}")
+    if review.get("critic"):
+        print(f"   Critic quality: {review['critic']['quality']}/10 · revision rounds: {review.get('review_rounds', 0)}")
+    for d in review.get("debates", []):
+        print(f"   Debate: {d['topic']} → {d['winner']}: {d['verdict']}")
 
 
 def ask_review(payload: dict, ask: Callable[[str], str] = input) -> Any:
@@ -133,9 +162,20 @@ def ask_review(payload: dict, ask: Callable[[str], str] = input) -> Any:
 
 
 def run_interactive(graph, thread_id: str, startup_name: Optional[str] = None,
-                    ask: Callable[[str], str] = input) -> dict:
-    """Start (or, with startup_name=None, resume) a run and handle every interrupt."""
-    config = {"configurable": {"thread_id": thread_id}}
+                    ask: Callable[[str], str] = input, budget_usd: Optional[float] = None) -> dict:
+    """
+    Start (or, with startup_name=None, resume) a run and handle every interrupt.
+
+    Every LLM call is counted by a CostTracker (Part 9) and the run is tagged for
+    LangSmith (Part 10); tracing itself is on only when LANGSMITH_TRACING=true.
+    """
+    from pitchprobe.middleware.cost import CostTracker
+    from pitchprobe.observability.tracing import run_config
+
+    tracker = CostTracker(budget_usd=budget_usd)
+    label = startup_name or graph.get_state({"configurable": {"thread_id": thread_id}}).values.get(
+        "startup_name", thread_id)
+    config = run_config(label, thread_id, tracker=tracker)
     graph_input: Any = {"startup_name": startup_name} if startup_name is not None else None
     if graph_input is None:
         payload = pending_interrupt(graph, config)
@@ -143,12 +183,18 @@ def run_interactive(graph, thread_id: str, startup_name: Optional[str] = None,
             print("Thread is not paused.")
             return graph.get_state(config).values
         graph_input = Command(resume=ask_review(payload, ask))
-    while True:
-        payload = stream_once(graph, graph_input, config)
-        if payload is None:
-            break
-        graph_input = Command(resume=ask_review(payload, ask))
+    with tracker:
+        while True:
+            payload = stream_once(graph, graph_input, config)
+            if payload is None:
+                break
+            graph_input = Command(resume=ask_review(payload, ask))
     values = graph.get_state(config).values
     print("\n\n" + "=" * 60 + "\n🏁 ANALYSIS COMPLETE\n" + "=" * 60)
-    print(values.get("final_summary") or "⚠️  No final summary produced.")
-    return values
+    print(values.get("final_memo") or values.get("final_summary") or "⚠️  No final summary produced.")
+    usage = tracker.summary()
+    print(f"\n💰 {usage['total_tokens']:,} tokens · ${usage['total_cost_usd']:.4f} "
+          f"across {sum(m['calls'] for m in usage['by_model'].values())} LLM calls")
+    if values.get("review_errors"):
+        print("⚠️  Review steps that degraded: " + "; ".join(values["review_errors"]))
+    return {**values, "usage": usage}

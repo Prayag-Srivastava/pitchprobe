@@ -14,6 +14,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from pitchprobe.agents.schemas import FinalInvestmentReport
 from pitchprobe.graph.formatting import format_final_report, format_reports_for_llm
+from pitchprobe.graph.review import review_context_for_synthesizer
 from pitchprobe.graph.state import PitchProbeState
 from pitchprobe.llm import get_chat_model
 
@@ -95,7 +96,7 @@ def _narrative_input(r: FinalInvestmentReport) -> str:
 def synthesizer(state: PitchProbeState) -> dict:
     reports = state.get("specialist_reports") or []
     custom = state.get("synthesis_custom_instructions")
-    context = format_reports_for_llm(state["startup_name"], reports)
+    context = format_reports_for_llm(state["startup_name"], reports) + review_context_for_synthesizer(state)
 
     try:
         final_report = _structured_llm().invoke([

@@ -25,5 +25,9 @@ langchain-tavily==0.2.18
 pydantic==2.13.4
 python-dotenv==1.2.2
 
+# Observability (Part 10)
+langsmith==0.8.10
+
 # Dev
 pytest
+# langgraph-cli[inmem]   # for `langgraph dev` / LangSmith Studio

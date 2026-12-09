@@ -8,7 +8,9 @@ from langgraph.types import Send
 from pitchprobe.agents.registry import SPECIALISTS, SpecialistSpec
 from pitchprobe.agents.schemas import SupervisorDecision
 from pitchprobe.graph.state import CLEAR_REPORTS, PitchProbeState
+from pitchprobe.graph.review import revision_prompt_suffix
 from pitchprobe.llm import get_chat_model
+from pitchprobe.middleware.guardrails import check_startup_input
 
 MAX_NAME_LEN = 100
 
@@ -24,7 +26,6 @@ SUPERVISOR_PROMPT = (
 
 def validate(state: PitchProbeState) -> dict:
     """Check the input and reset per-run fields, so a re-run on the same thread starts clean."""
-    name = (state.get("startup_name") or "").strip()
     reset = {
         "specialist_reports": CLEAR_REPORTS,
         "review_action": None,
@@ -33,12 +34,20 @@ def validate(state: PitchProbeState) -> dict:
         "final_report": None,
         "final_summary": "",
         "narrative": "",
+        "fact_check": None,
+        "critique": None,
+        "review_round": 0,
+        "revision_feedback": {},
+        "debates": [],
+        "review_errors": None,
+        "edited_report": None,
+        "final_memo": "",
     }
-    if not name:
-        return {**reset, "is_valid": False, "validation_message": "Invalid: empty name"}
-    if len(name) > MAX_NAME_LEN:
-        return {**reset, "is_valid": False, "validation_message": "Invalid: name too long"}
-    return {**reset, "startup_name": name, "is_valid": True, "validation_message": "Valid"}
+    # Input guardrail (Part 9): length, characters, prompt-injection phrases.
+    check = check_startup_input(state.get("startup_name"))
+    if not check.ok:
+        return {**reset, "is_valid": False, "validation_message": f"Invalid: {check.reason}"}
+    return {**reset, "startup_name": check.cleaned, "is_valid": True, "validation_message": "Valid"}
 
 
 def route_after_validation(state: PitchProbeState) -> str:
@@ -79,7 +88,10 @@ def make_specialist_node(spec: SpecialistSpec):
     def node(state: PitchProbeState) -> dict:
         try:
             result = spec.get_agent().invoke({
-                "messages": [{"role": "user", "content": spec.task.format(startup=state["startup_name"])}]
+                "messages": [{"role": "user", "content": (
+                    spec.task.format(startup=state["startup_name"])
+                    + revision_prompt_suffix(state, spec.key)  # set when the Critic sends it back
+                )}]
             })
             report = result.get("structured_response") or f"[{spec.key} agent failed to produce a report]"
         except Exception as e:

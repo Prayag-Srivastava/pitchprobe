@@ -34,12 +34,24 @@ def get_chat_model(
     provider: Optional[str] = None,
     temperature: Optional[float] = None,
     max_tokens: Optional[int] = None,
+    reasoning_effort: Optional[str] = None,
 ) -> BaseChatModel:
-    """Return a cached chat model for ``role``; any argument overrides the role default."""
+    """
+    Return a cached chat model for ``role``; any argument overrides the role default.
+
+    Every model shares one token-bucket rate limiter (Part 9) so parallel agents
+    stay under Groq's per-minute request limit. ``reasoning_effort`` is passed
+    only for reasoning models (e.g. openai/gpt-oss-120b on Groq).
+    """
+    from pitchprobe.middleware.rate_limit import get_rate_limiter
+
     defaults = ROLE_DEFAULTS.get(role, ROLE_DEFAULTS["specialist"])
+    extra = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
     return init_chat_model(
         model or config.DEFAULT_MODEL,
         model_provider=provider or config.DEFAULT_PROVIDER,
         temperature=defaults["temperature"] if temperature is None else temperature,
         max_tokens=defaults["max_tokens"] if max_tokens is None else max_tokens,
+        rate_limiter=get_rate_limiter(),
+        **extra,
     )

@@ -13,7 +13,10 @@ Layout:
     llm.py           get_chat_model(): cached chat model factory
     tools/           stream events, deck retrieval (RAG), deck + web tools
     agents/          report schemas + market / risk / team specialist agents
-    graph/           state, nodes, approval gate (HITL), synthesizer, builder
+    agents/          + review agents: fact_check, critic, debate, editor
+    middleware/      Part 9: guardrails, cost tracking, model selection, rate limit
+    observability/   Part 10: LangSmith run config
+    graph/           state, nodes, review loop, approval gate (HITL), synthesizer, builder
 """
 
 __version__ = "0.9.0"
