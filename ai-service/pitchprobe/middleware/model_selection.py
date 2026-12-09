@@ -20,9 +20,11 @@ from typing import Callable
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 
-BIG_MODEL = os.getenv("PITCHPROBE_BIG_MODEL", "llama-3.3-70b-versatile")
-SMALL_MODEL = os.getenv("PITCHPROBE_SMALL_MODEL", "llama-3.1-8b-instant")
-REASONING_PREFIXES = ("openai/gpt-oss", "qwen/qwen3", "deepseek-r1")
+from pitchprobe import config
+
+# Model names come from .env (see pitchprobe/config.py).
+BIG_MODEL = config.BIG_MODEL
+SMALL_MODEL = config.SMALL_MODEL
 
 ROLE_DEFAULTS: dict[str, dict] = {
     "fact_check": {"model": BIG_MODEL, "temperature": 0.0, "max_tokens": 2048},
@@ -34,8 +36,7 @@ ROLE_DEFAULTS: dict[str, dict] = {
 }
 
 
-def is_reasoning_model(name: str) -> bool:
-    return name.startswith(REASONING_PREFIXES)
+is_reasoning_model = config.is_reasoning_model
 
 
 def model_for_role(role: str) -> dict:
@@ -43,9 +44,9 @@ def model_for_role(role: str) -> dict:
     env_name = os.getenv(f"PITCHPROBE_MODEL_{role.upper()}")
     if env_name:
         spec["model"] = env_name
-    spec.setdefault("model_provider", "groq")
+    spec.setdefault("model_provider", config.DEFAULT_PROVIDER)
     if is_reasoning_model(spec["model"]):
-        spec["reasoning_effort"] = os.getenv("PITCHPROBE_REASONING_EFFORT", "medium")
+        spec["reasoning_effort"] = os.getenv("PITCHPROBE_REASONING_EFFORT", config.REASONING_EFFORT)
     return spec
 
 
@@ -75,11 +76,9 @@ class BudgetAwareModelMiddleware(AgentMiddleware):
             if self._factory is not None:
                 self._small = self._factory()
             else:
-                from langchain.chat_models import init_chat_model
-                from pitchprobe.middleware.rate_limit import get_rate_limiter
+                from pitchprobe.llm import get_chat_model
 
-                self._small = init_chat_model(SMALL_MODEL, model_provider="groq",
-                                              temperature=0.1, rate_limiter=get_rate_limiter())
+                self._small = get_chat_model("specialist", model=SMALL_MODEL, temperature=0.1)
         return self._small
 
     def should_downgrade(self, request: ModelRequest) -> bool:

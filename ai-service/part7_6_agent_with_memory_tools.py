@@ -17,6 +17,8 @@ Both patterns valid. Real production uses both:
 
 from __future__ import annotations
 
+from pitchprobe import config  # model name comes from .env (PITCHPROBE_MODEL)
+
 import os
 import sqlite3
 import uuid
@@ -136,10 +138,10 @@ Be conversational and helpful.
 def build_agent(store):
     """Build the memory-enabled agent."""
     llm = init_chat_model(
-        "llama-3.3-70b-versatile",
-        model_provider="groq",
+        config.DEFAULT_MODEL,
+        model_provider=config.DEFAULT_PROVIDER,
         temperature=0.2,
-        max_tokens=1024,
+        max_tokens=config.max_tokens_for(1024),
     )
 
     return create_agent(

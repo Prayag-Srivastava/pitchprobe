@@ -22,7 +22,7 @@ flowchart LR
     AI -->|PostgresSaver| PG2[(PostgreSQL<br/>LangGraph checkpoints)]
     AI --> CH[(ChromaDB<br/>deck embeddings)]
     API --> S3[(S3 / R2<br/>original PDFs)]
-    AI -->|LLM| GROQ[Groq Llama 3.3]
+    AI -->|LLM| GROQ[Groq gpt-oss-120b]
     AI -->|embeddings| GEM[Gemini]
     AI -->|search| TAV[Tavily]
 ```

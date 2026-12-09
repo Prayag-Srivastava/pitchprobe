@@ -6,7 +6,7 @@ validate on the web, return a structured report. Only the schema, the focus
 of the prompt and the tool descriptions differ, so those are the arguments.
 
 Deck names are never written into the system prompt. When they were (the old
-Part 5.6 prompt), Llama assumed it already had the deck content and skipped
+Part 5.6 prompt), the model (Llama 3.3 at the time) assumed it already had the deck content and skipped
 the tools, so the agent must discover decks through the tool.
 """
 
@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Optional, Type
 
 from langchain.agents import create_agent
+from langchain.agents.structured_output import ToolStrategy
 from pydantic import BaseModel
 
 from pitchprobe.integrations.mcp_client import get_mcp_tools
@@ -66,7 +67,7 @@ def build_specialist(
         model=model,
         tools=tools,
         system_prompt=system_prompt,
-        response_format=schema,
+        response_format=ToolStrategy(schema),  # structured answer as a tool call (Groq rejects JSON mode + tools)
         name=agent_name,
         # Part 9 stack: retries, call limits, token budget, dynamic model selection,
         # tool-output sanitizer, PII redaction, source grounding.

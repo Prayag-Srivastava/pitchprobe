@@ -30,13 +30,16 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import LLMResult
 
-# USD per 1M tokens (input, output). Groq on-demand list prices as of Dec 2026;
-# check https://groq.com/pricing and override with PITCHPROBE_PRICE_<MODEL>=in,out.
+# USD per 1M tokens (input, output). Groq list prices from console.groq.com/docs/models
+# (Dec 2026); override with PITCHPROBE_PRICE_<MODEL>=in,out, e.g.
+# PITCHPROBE_PRICE_OPENAI_GPT_OSS_120B=0.33,0.71. Reasoning tokens bill as output.
 PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
+    "openai/gpt-oss-120b": (0.33, 0.71),
+    "openai/gpt-oss-20b": (0.17, 0.36),
+    "qwen/qwen3.8-27b": (0.80, 4.00),
+    # retired on Groq 2026-08-16, kept so old traces still price correctly
     "llama-3.3-70b-versatile": (0.59, 0.79),
     "llama-3.1-8b-instant": (0.05, 0.08),
-    "openai/gpt-oss-120b": (0.15, 0.60),
-    "openai/gpt-oss-20b": (0.075, 0.30),
 }
 
 _current: ContextVar[Optional["CostTracker"]] = ContextVar("pitchprobe_cost_tracker", default=None)

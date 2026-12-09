@@ -14,17 +14,17 @@ def _ai(model, i, o):
 
 def test_cost_tracker_prices_usage():
     t = CostTracker()
-    t.on_llm_end(LLMResult(generations=[[ChatGeneration(message=_ai("llama-3.3-70b-versatile", 1_000_000, 1_000_000))]]))
-    t.on_llm_end(LLMResult(generations=[[ChatGeneration(message=_ai("llama-3.1-8b-instant", 1_000_000, 0))]]))
+    t.on_llm_end(LLMResult(generations=[[ChatGeneration(message=_ai("openai/gpt-oss-120b", 1_000_000, 1_000_000))]]))
+    t.on_llm_end(LLMResult(generations=[[ChatGeneration(message=_ai("openai/gpt-oss-20b", 1_000_000, 0))]]))
     assert t.total_tokens == 3_000_000
-    assert abs(t.total_cost - (0.59 + 0.79 + 0.05)) < 1e-9
-    assert t.summary()["by_model"]["llama-3.3-70b-versatile"]["calls"] == 1
+    assert abs(t.total_cost - (0.33 + 0.71 + 0.17)) < 1e-9
+    assert t.summary()["by_model"]["openai/gpt-oss-120b"]["calls"] == 1
 
 
 def test_price_override_env(monkeypatch):
-    monkeypatch.setenv("PITCHPROBE_PRICE_LLAMA_3_3_70B_VERSATILE", "1,2")
+    monkeypatch.setenv("PITCHPROBE_PRICE_OPENAI_GPT_OSS_120B", "1,2")
     t = CostTracker()
-    t.record("llama-3.3-70b-versatile", 1_000_000, 1_000_000)
+    t.record("openai/gpt-oss-120b", 1_000_000, 1_000_000)
     assert t.total_cost == 3.0
 
 
@@ -51,16 +51,46 @@ def test_budget_aware_model_downgrades_when_near_budget():
 
     with CostTracker(budget_usd=1.0) as t:
         mw.wrap_model_call(req, lambda r: seen.append(r.model))
-        t.record("llama-3.3-70b-versatile", 1_000_000, 0)  # $0.59 > 50% budget
+        t.record("openai/gpt-oss-120b", 2_000_000, 0)  # $0.66 > 50% budget
         mw.wrap_model_call(req, lambda r: seen.append(r.model))
     assert seen == [big, small] and mw.downgrades == 1
 
 
 def test_model_for_role_env_override_and_reasoning(monkeypatch):
-    assert model_for_role("critic")["model"] == "llama-3.3-70b-versatile"
-    monkeypatch.setenv("PITCHPROBE_MODEL_CRITIC", "openai/gpt-oss-120b")
     spec = model_for_role("critic")
     assert spec["model"] == "openai/gpt-oss-120b" and spec["reasoning_effort"] == "medium"
+    monkeypatch.setenv("PITCHPROBE_MODEL_CRITIC", "some-plain-model")
+    spec = model_for_role("critic")
+    assert spec["model"] == "some-plain-model" and "reasoning_effort" not in spec
+
+
+def test_no_retired_model_defaults():
+    """Groq retired the Llama 3.x models on 2026-08-16; defaults must not point at them."""
+    from pitchprobe import config
+    from pitchprobe.middleware import model_selection
+
+    for name in (config.DEFAULT_MODEL, config.BIG_MODEL, config.SMALL_MODEL,
+                 *(r["model"] for r in model_selection.ROLE_DEFAULTS.values())):
+        assert "llama-3" not in name, name
+
+
+def test_reasoning_model_gets_token_floor_and_effort(monkeypatch):
+    """gpt-oss reasoning tokens count against max_tokens; tiny limits must be raised."""
+    from pitchprobe import config, llm
+
+    captured = {}
+    monkeypatch.setattr(llm, "init_chat_model", lambda name, **kw: captured.update(name=name, **kw) or object())
+    llm.get_chat_model.cache_clear()
+    try:
+        llm.get_chat_model("supervisor")  # role default max_tokens=512
+        assert captured["name"] == "openai/gpt-oss-120b"
+        assert captured["max_tokens"] >= config.REASONING_MIN_TOKENS
+        assert captured["reasoning_effort"] == "medium"
+        captured.clear()
+        llm.get_chat_model("supervisor", model="plain-model")
+        assert captured["max_tokens"] == 512 and "reasoning_effort" not in captured
+    finally:
+        llm.get_chat_model.cache_clear()
 
 
 def test_cost_tracker_is_hashable_and_survives_config_merge():
@@ -70,7 +100,7 @@ def test_cost_tracker_is_hashable_and_survives_config_merge():
 
     t = CostTracker()
     assert hash(t) == hash(t) and len({t, t}) == 1
-    model = GenericFakeChatModel(messages=iter([_ai("llama-3.3-70b-versatile", 10, 5)]))
+    model = GenericFakeChatModel(messages=iter([_ai("openai/gpt-oss-120b", 10, 5)]))
     bound = model.with_config(tags=["nostream"])          # like the supervisor/synth LLMs
     outer = RunnableLambda(lambda x: bound.invoke(x))      # a node calling a model inside a run
     with t:

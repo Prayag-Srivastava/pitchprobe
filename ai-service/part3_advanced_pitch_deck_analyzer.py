@@ -13,6 +13,8 @@ Pipeline:
   PDF(s) -> Loader -> Splitter -> Embeddings -> Chroma -> Retriever -> LLM -> Structured Answer
 """
 
+from pitchprobe import config  # model name comes from .env (PITCHPROBE_MODEL)
+
 import os
 import warnings
 from typing import Optional, Literal
@@ -28,6 +30,7 @@ from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_chroma import Chroma
 from langchain.chat_models import init_chat_model
 from langchain.agents import create_agent
+from langchain.agents.structured_output import ToolStrategy
 from langchain_core.documents import Document
 
 load_dotenv()
@@ -52,7 +55,7 @@ CHUNK_OVERLAP = 100
 TOP_K = 4
 
 EMBEDDING_MODEL = "models/gemini-embedding-001"
-LLM_MODEL = "llama-3.3-70b-versatile"
+LLM_MODEL = config.DEFAULT_MODEL
 
 
 # ============================================================
@@ -288,16 +291,16 @@ def create_rag_agent():
     """
     model = init_chat_model(
         LLM_MODEL,
-        model_provider="groq",
+        model_provider=config.DEFAULT_PROVIDER,
         temperature=0.2,
-        max_tokens=1024,
+        max_tokens=config.max_tokens_for(1024),
     )
 
     return create_agent(
         model=model,
         tools=[],  # No tools — this agent only synthesizes retrieved context
         system_prompt=SYSTEM_PROMPT,
-        response_format=PitchDeckAnswer,
+        response_format=ToolStrategy(PitchDeckAnswer),  # structured answer as a tool call (Groq rejects JSON mode + tools)
     )
 
 

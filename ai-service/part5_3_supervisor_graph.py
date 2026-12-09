@@ -28,6 +28,8 @@ NOTE on routing:
   in PARALLEL. Start simple, escalate complexity later.
 """
 
+from pitchprobe import config  # model name comes from .env (PITCHPROBE_MODEL)
+
 # ============================================================
 # IMPORTS
 # ============================================================
@@ -109,10 +111,10 @@ class SupervisorDecision(BaseModel):
 # still toy/fake — real agents come in Part 5.4.
 
 llm = init_chat_model(
-    "llama-3.3-70b-versatile",
-    model_provider="groq",
+    config.DEFAULT_MODEL,
+    model_provider=config.DEFAULT_PROVIDER,
     temperature=0.2,           # low — we want consistent routing decisions
-    max_tokens=512,            # supervisor's response is small
+    max_tokens=config.max_tokens_for(512),            # supervisor's response is small
 )
 
 # The supervisor uses structured output. Same pattern as the doc:

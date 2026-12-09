@@ -16,6 +16,8 @@ WHAT'S NEW vs 5.6:
 THE GRAPH STRUCTURE IS UNCHANGED.
 """
 
+from pitchprobe import config  # model name comes from .env (PITCHPROBE_MODEL)
+
 from typing import TypedDict, Literal, Annotated, Optional
 import operator
 from pydantic import BaseModel, Field
@@ -150,20 +152,20 @@ class SupervisorDecision(BaseModel):
 
 # Supervisor LLM
 supervisor_base = init_chat_model(
-    "llama-3.3-70b-versatile",
-    model_provider="groq",
+    config.DEFAULT_MODEL,
+    model_provider=config.DEFAULT_PROVIDER,
     temperature=0.2,
-    max_tokens=512,
+    max_tokens=config.max_tokens_for(512),
 )
 supervisor_llm = supervisor_base.with_structured_output(SupervisorDecision)
 
 # ⭐ NEW: Synthesizer LLM (higher temperature for more nuanced reasoning,
 # more tokens for longer narrative output)
 synthesis_base = init_chat_model(
-    "llama-3.3-70b-versatile",
-    model_provider="groq",
+    config.DEFAULT_MODEL,
+    model_provider=config.DEFAULT_PROVIDER,
     temperature=0.4,         # slightly higher for nuanced reasoning
-    max_tokens=2048,         # synthesis output is longer than supervisor decision
+    max_tokens=config.max_tokens_for(2048),         # synthesis output is longer than supervisor decision
 )
 synthesis_llm = synthesis_base.with_structured_output(FinalInvestmentReport)
 

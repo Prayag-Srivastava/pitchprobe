@@ -56,6 +56,11 @@ def test_full_run_with_real_clients_and_cost_tracker(live_path, capsys):
     reports = {e["name"]: e["report"] for e in out["specialist_reports"]}
     assert reports and all(not isinstance(r, str) for r in reports.values())
     assert out["final_memo"].startswith("# Airbnb")
+    # Groq rejects response_format (JSON mode) together with tools, so agents must
+    # return structured output through a tool call (ToolStrategy).
+    assert not any(r.get("tools") and r.get("response_format") for r in mock_groq.Handler.requests)
+    assert all(r["model"] == "openai/gpt-oss-120b" for r in mock_groq.Handler.requests)
+    assert all(r.get("reasoning_effort") == "medium" for r in mock_groq.Handler.requests)
     # Every LLM call went through the tracker.
     assert out["usage"]["total_tokens"] == 120 * len(mock_groq.Handler.requests) > 0
 

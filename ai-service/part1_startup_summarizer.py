@@ -3,10 +3,13 @@ Startup Summarizer - Part 1 of PitchProbe
 Analyzes startups using LLM and returns structured investment analysis.
 """
 
+from pitchprobe import config  # model name comes from .env (PITCHPROBE_MODEL)
+
 from typing import Optional, Literal
 from pydantic import BaseModel, Field
 from langchain.chat_models import init_chat_model
 from langchain.agents import create_agent
+from langchain.agents.structured_output import ToolStrategy
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -62,17 +65,17 @@ Guidelines:
 def create_analysis_agent():
     """Create and return the startup analysis agent."""
     model = init_chat_model(
-        "llama-3.3-70b-versatile",
-        model_provider="groq",
+        config.DEFAULT_MODEL,
+        model_provider=config.DEFAULT_PROVIDER,
         temperature=0.3,
-        max_tokens=2048,
+        max_tokens=config.max_tokens_for(2048),
     )
     
     return create_agent(
         model=model,
         tools=[],
         system_prompt=SYSTEM_PROMPT,
-        response_format=StartupInfo,
+        response_format=ToolStrategy(StartupInfo),  # structured answer as a tool call (Groq rejects JSON mode + tools)
     )
 
 

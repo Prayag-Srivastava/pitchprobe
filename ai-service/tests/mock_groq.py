@@ -68,6 +68,9 @@ class Handler(BaseHTTPRequestHandler):
         research = next((n for n in names if n in RESEARCH_TOOLS), None)
         structured = next((t["function"] for t in tools if t["function"]["name"] not in RESEARCH_TOOLS), None)
         rf = body.get("response_format") or {}
+        if tools and rf.get("type") in ("json_object", "json_schema"):
+            # Same rejection as the real Groq API (seen live with openai/gpt-oss-120b).
+            return self._error(400, "json mode cannot be combined with tool/function calling")
         if research and not had_tool_result:
             fn = next(t["function"] for t in tools if t["function"]["name"] == research)
             args = sample(fn.get("parameters", {}), fn.get("parameters", {}).get("$defs", {}))
@@ -101,6 +104,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+
+    def _error(self, status: int, message: str) -> None:
+        data = json.dumps({"error": {"message": message, "type": "invalid_request_error",
+                                     "param": "response_format"}}).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def _stream(self, resp: dict, message: dict) -> None:
         self.send_response(200)

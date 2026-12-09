@@ -17,6 +17,8 @@ Prerequisites:
 
 from __future__ import annotations
 
+from pitchprobe import config  # model name comes from .env (PITCHPROBE_MODEL)
+
 import os
 import sqlite3
 import sys
@@ -48,10 +50,10 @@ DB_PATH = "pitchprobe_checkpoints.db"
 
 # The chat LLM — plain text, no structured output, streams cleanly on Groq
 CHAT_LLM = init_chat_model(
-    "llama-3.3-70b-versatile",
-    model_provider="groq",
+    config.DEFAULT_MODEL,
+    model_provider=config.DEFAULT_PROVIDER,
     temperature=0.4,
-    max_tokens=1024,
+    max_tokens=config.max_tokens_for(1024),
 )
 
 # ============================================================

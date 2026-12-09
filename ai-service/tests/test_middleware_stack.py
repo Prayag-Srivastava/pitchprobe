@@ -35,7 +35,7 @@ def search_web(query: str) -> str:
 def _ai_tool(name, args, id_):
     return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": id_}],
                      usage_metadata={"input_tokens": 100, "output_tokens": 20, "total_tokens": 120},
-                     response_metadata={"model_name": "llama-3.3-70b-versatile"})
+                     response_metadata={"model_name": "openai/gpt-oss-120b"})
 
 
 def test_agent_with_default_stack_grounds_sources_and_sanitizes():

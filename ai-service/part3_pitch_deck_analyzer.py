@@ -8,6 +8,8 @@ Pipeline:
   PDF -> Loader -> Splitter -> Embeddings -> Chroma -> Retriever -> LLM -> Answer
 """
 
+from pitchprobe import config  # model name comes from .env (PITCHPROBE_MODEL)
+
 import os
 from typing import Optional
 
@@ -35,7 +37,7 @@ CHUNK_OVERLAP = 100
 TOP_K = 4  # number of chunks to retrieve per query
 
 EMBEDDING_MODEL = "models/gemini-embedding-001"
-LLM_MODEL = "llama-3.3-70b-versatile"
+LLM_MODEL = config.DEFAULT_MODEL
 
 
 # ============================================================
@@ -227,9 +229,9 @@ def main() -> None:
     # Initialize the answer-generating LLM (Groq, same as Part 1 & 2)
     llm = init_chat_model(
         LLM_MODEL,
-        model_provider="groq",
+        model_provider=config.DEFAULT_PROVIDER,
         temperature=0.2,   # low temperature => factual, grounded answers
-        max_tokens=1024,
+        max_tokens=config.max_tokens_for(1024),
     )
 
     print("\n✅ Ready! Ask any question about the pitch deck.")

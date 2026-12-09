@@ -19,6 +19,8 @@ Output: a structured MarketResearchReport that downstream agents (in Part 5)
 will consume as input.
 """
 
+from pitchprobe import config  # model name comes from .env (PITCHPROBE_MODEL)
+
 import os
 import warnings
 from typing import Optional, Literal
@@ -29,6 +31,7 @@ from pydantic import BaseModel, Field
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 from langchain.agents import create_agent
+from langchain.agents.structured_output import ToolStrategy
 from langchain.chat_models import init_chat_model
 from langchain.tools import tool
 from langchain_tavily import TavilySearch
@@ -44,7 +47,7 @@ load_dotenv()
 
 PERSIST_DIR = "./chroma_db_advanced"   # reusing Part 3 Advanced vector store
 EMBEDDING_MODEL = "models/gemini-embedding-001"
-LLM_MODEL = "llama-3.3-70b-versatile"
+LLM_MODEL = config.DEFAULT_MODEL
 TOP_K = 4
 TAVILY_MAX_RESULTS = 4
 
@@ -240,16 +243,16 @@ def create_market_research_agent():
     """Create the Market Research Agent with both tools and structured output."""
     model = init_chat_model(
         LLM_MODEL,
-        model_provider="groq",
+        model_provider=config.DEFAULT_PROVIDER,
         temperature=0.3,
-        max_tokens=2048,
+        max_tokens=config.max_tokens_for(2048),
     )
 
     return create_agent(
         model=model,
         tools=[search_pitch_deck, search_web],
         system_prompt=SYSTEM_PROMPT,
-        response_format=MarketResearchReport,
+        response_format=ToolStrategy(MarketResearchReport),  # structured answer as a tool call (Groq rejects JSON mode + tools)
         name="market_research_agent",   # ← important for Part 5 LangGraph integration
     )
 

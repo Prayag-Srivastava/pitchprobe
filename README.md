@@ -30,7 +30,7 @@ validate → supervisor → [market | risk | team]          Research (parallel)
 **AI/ML:**
 - LangChain (agents, tools, RAG)
 - LangGraph (orchestration, state management, streaming)
-- Groq Llama 3.3 70B (reasoning/generation)
+- Groq `openai/gpt-oss-120b` (reasoning/generation; any Groq model via `PITCHPROBE_MODEL` in `.env`)
 - Google Gemini (embeddings)
 - ChromaDB (vector store)
 - Tavily (web search)
@@ -112,6 +112,8 @@ pip install -r requirements.txt
 # Configure API keys
 cp .env.example .env
 # Edit .env and add your GROQ_API_KEY, GOOGLE_API_KEY, TAVILY_API_KEY
+# Models are set in .env too (PITCHPROBE_MODEL, default openai/gpt-oss-120b).
+# If Groq retires a model, change it there: https://console.groq.com/docs/models
 
 # Build the vector store (one-time, from a pitch deck PDF)
 python part3_advanced_pitch_deck_analyzer.py

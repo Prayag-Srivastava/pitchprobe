@@ -46,12 +46,20 @@ def get_chat_model(
     from pitchprobe.middleware.rate_limit import get_rate_limiter
 
     defaults = ROLE_DEFAULTS.get(role, ROLE_DEFAULTS["specialist"])
-    extra = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
+    name = model or config.DEFAULT_MODEL
+    tokens = defaults["max_tokens"] if max_tokens is None else max_tokens
+    extra = {}
+    if config.is_reasoning_model(name):
+        # Reasoning tokens count against max_tokens on Groq; leave room for the answer.
+        tokens = max(tokens, config.REASONING_MIN_TOKENS)
+        extra["reasoning_effort"] = reasoning_effort or config.REASONING_EFFORT
+    elif reasoning_effort:
+        extra["reasoning_effort"] = reasoning_effort
     return init_chat_model(
-        model or config.DEFAULT_MODEL,
+        name,
         model_provider=provider or config.DEFAULT_PROVIDER,
         temperature=defaults["temperature"] if temperature is None else temperature,
-        max_tokens=defaults["max_tokens"] if max_tokens is None else max_tokens,
+        max_tokens=tokens,
         rate_limiter=get_rate_limiter(),
         **extra,
     )

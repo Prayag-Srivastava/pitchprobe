@@ -36,9 +36,17 @@ class ChatState(TypedDict):
 
 def _build_chat_graph(checkpointer, llm=None):
     if llm is None:
-        from langchain.chat_models import init_chat_model
+        provider, _, name = settings.chat_model.partition(":")
+        if not name:  # bare model name
+            provider, name = "", settings.chat_model
+        try:  # shared factory: rate limiter + reasoning-model token floor
+            from pitchprobe.llm import get_chat_model
 
-        llm = init_chat_model(settings.chat_model, temperature=0.3, max_tokens=1024)
+            llm = get_chat_model("chat", model=name, provider=provider or None)
+        except ImportError:
+            from langchain.chat_models import init_chat_model
+
+            llm = init_chat_model(settings.chat_model, temperature=0.3, max_tokens=4096)
     llm = llm.with_config({"tags": ["chat-answer"]})
 
     def respond(state: ChatState) -> dict:

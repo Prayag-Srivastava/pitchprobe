@@ -19,6 +19,16 @@ def _default_sqlite() -> str:
         return "pitchprobe_checkpoints.db"
 
 
+def _default_chat_model() -> str:
+    """Same model as the agents (PITCHPROBE_MODEL), in init_chat_model's provider:model form."""
+    try:
+        from pitchprobe import config
+
+        return f"{config.DEFAULT_PROVIDER}:{config.DEFAULT_MODEL}"
+    except ImportError:
+        return "groq:openai/gpt-oss-120b"
+
+
 @dataclass(frozen=True)
 class Settings:
     # Postgres for LangGraph checkpoints. Empty -> local SQLite file (dev only).
@@ -28,7 +38,7 @@ class Settings:
     # Shared secret the Express backend sends in X-Internal-Key. Empty disables the check (dev only).
     internal_api_key: str = field(default_factory=lambda: os.getenv("AI_SERVICE_API_KEY", ""))
     # Model for the post-analysis Q&A chat. GUESS: same Groq model the agents use.
-    chat_model: str = field(default_factory=lambda: os.getenv("CHAT_MODEL", "groq:llama-3.3-70b-versatile"))
+    chat_model: str = field(default_factory=lambda: os.getenv("CHAT_MODEL") or _default_chat_model())
     chat_history_window: int = field(default_factory=lambda: int(os.getenv("CHAT_HISTORY_WINDOW", "20")))
     max_upload_mb: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_MB", "25")))
 

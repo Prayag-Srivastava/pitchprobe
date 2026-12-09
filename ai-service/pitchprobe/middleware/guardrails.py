@@ -11,7 +11,7 @@ Input side
 
 Output side
   * SourceGroundingMiddleware: after the agent finishes, drop any source in the
-    structured response that never appeared in a tool result. Llama likes to
+    structured response that never appeared in a tool result. LLMs like to
     invent plausible URLs; this guarantees every cited source was really seen.
   * PII redaction uses LangChain's prebuilt PIIMiddleware (see default_middleware()).
 """

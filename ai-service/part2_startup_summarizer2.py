@@ -5,10 +5,13 @@ Architecture:
   2. Gemini synthesizes the search results into structured output
 """
 
+from pitchprobe import config  # model name comes from .env (PITCHPROBE_MODEL)
+
 from typing import Optional, Literal
 from pydantic import BaseModel, Field
 from langchain.chat_models import init_chat_model
 from langchain.agents import create_agent
+from langchain.agents.structured_output import ToolStrategy
 from langchain_tavily import TavilySearch
 from dotenv import load_dotenv
 
@@ -177,8 +180,8 @@ Rules:
 def create_synthesis_agent():
     """Synthesis Agent — Groq for reliable structured output."""
     model = init_chat_model(
-        "llama-3.3-70b-versatile",
-        model_provider="groq",
+        config.DEFAULT_MODEL,
+        model_provider=config.DEFAULT_PROVIDER,
         temperature=0.2,
     )
 
@@ -186,7 +189,7 @@ def create_synthesis_agent():
         model=model,
         tools=[],
         system_prompt=SYNTHESIS_PROMPT,
-        response_format=StartupInfo,
+        response_format=ToolStrategy(StartupInfo),  # structured answer as a tool call (Groq rejects JSON mode + tools)
     )
 
 

@@ -10,6 +10,8 @@ KEY NEW MECHANICS:
   - Routing function returns list[Send] instead of str
 """
 
+from pitchprobe import config  # model name comes from .env (PITCHPROBE_MODEL)
+
 from typing import TypedDict, Literal, Annotated
 import operator
 from pydantic import BaseModel, Field
@@ -69,10 +71,10 @@ class SupervisorDecision(BaseModel):
 # ============================================================
 
 llm = init_chat_model(
-    "llama-3.3-70b-versatile",
-    model_provider="groq",
+    config.DEFAULT_MODEL,
+    model_provider=config.DEFAULT_PROVIDER,
     temperature=0.2,
-    max_tokens=512,
+    max_tokens=config.max_tokens_for(512),
 )
 supervisor_llm = llm.with_structured_output(SupervisorDecision)
 

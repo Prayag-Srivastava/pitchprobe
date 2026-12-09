@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from langchain.agents import create_agent
+from langchain.agents.structured_output import ToolStrategy
 
 from pitchprobe.agents._review_common import failure_reason, get_review_model, reports_as_text
 from pitchprobe.agents.review_schemas import FactCheckReport
@@ -72,7 +73,7 @@ def create_fact_check_agent(model=None, tools: list | None = None, middleware: l
         model=model or get_review_model("fact_check"),
         tools=tools,
         system_prompt=SYSTEM_PROMPT,
-        response_format=FactCheckReport,
+        response_format=ToolStrategy(FactCheckReport),  # structured answer as a tool call (Groq rejects JSON mode + tools)
         middleware=middleware if middleware is not None else default_middleware(
             max_model_calls=16, max_tool_calls=20, ground_sources=False,
         ),
