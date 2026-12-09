@@ -11,6 +11,7 @@ export function AgentTimeline({ nodes, live }: { nodes: NodeView[]; live: boolea
         <li key={n.node} className={`tl-item tl-${n.status}`}>
           <span className="tl-dot" />
           <div className="tl-title">{nodeLabel(n.node)}</div>
+          {n.error && <div className="tl-error">✕ {n.error.slice(0, 300)}</div>}
           {n.tools.slice(-6).map((t, i) => (
             <div key={i} className="tl-tool">{t}</div>
           ))}

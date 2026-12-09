@@ -6,6 +6,8 @@ const LABELS: Record<AnalysisStatus, string> = {
   awaiting_approval: "Needs approval",
   resuming: "Resuming",
   completed: "Completed",
+  degraded: "Partial",
+  rejected: "Rejected",
   invalid: "Invalid",
   failed: "Failed",
 };

@@ -1,5 +1,16 @@
 export type AnalysisStatus =
-  | "queued" | "running" | "awaiting_approval" | "resuming" | "completed" | "invalid" | "failed";
+  | "queued" | "running" | "awaiting_approval" | "resuming"
+  | "completed" | "degraded" | "rejected" | "invalid" | "failed";
+
+/** How usable a finished run is (computed by the AI service from the final graph state). */
+export interface RunHealth {
+  outcome: "ok" | "degraded" | "failed" | "rejected";
+  reason: string;
+  failed_agents: string[];
+  succeeded_agents: string[];
+  errors: string[];
+  rate_limited: boolean;
+}
 
 export interface FinalReport {
   startup_name?: string;
@@ -41,6 +52,7 @@ export interface Analysis {
   final_report: FinalReport | null;
   final_summary: string | null;
   error: string | null;
+  health?: RunHealth | null;
   created_at: string;
   completed_at: string | null;
 }
@@ -51,6 +63,7 @@ export interface AnalysisListItem {
   status: AnalysisStatus;
   created_at: string;
   recommendation: string | null;
+  reason?: string | null;
 }
 
 export interface AgentEvent {

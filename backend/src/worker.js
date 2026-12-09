@@ -6,6 +6,7 @@ import { AiServiceError, getThread, streamEvents } from "./aiClient.js";
 import { config } from "./config.js";
 import { pool } from "./db.js";
 import { handleEvent, setStatus } from "./events.js";
+import { describeError, statusForCompletion } from "./outcome.js";
 import { logger } from "./logger.js";
 import { migrate } from "./migrate.js";
 import { QUEUE_NAME } from "./queue.js";
@@ -39,17 +40,21 @@ export async function processJob(job, emitter, deps = { streamEvents, getThread 
     if (err instanceof AiServiceError && err.status === 409) {
       const state = await deps.getThread(analysisId);
       if (state && state.status !== "running") {
-        const status = state.status === "stalled" ? "failed" : state.status;
+        const status =
+          state.status === "stalled" ? "failed"
+          : state.status === "completed" ? statusForCompletion(state.status, state.health)
+          : state.status;
         await setStatus(emitter, analysisId, status, {
           interrupt: state.interrupt ?? null,
           final_report: state.final_report ?? null,
           final_summary: state.final_summary ?? null,
+          health: state.health ?? null,
         });
         return `synced:${status}`;
       }
     }
     log.error({ err }, "job failed");
-    await setStatus(emitter, analysisId, "failed", { error: String(err.message).slice(0, 2000) });
+    await setStatus(emitter, analysisId, "failed", { error: describeError(err.message) });
     throw err;
   }
 }

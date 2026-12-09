@@ -93,8 +93,11 @@ export default function Dashboard() {
                 <Link href={`/analyses/${a.id}`}><strong>{a.startup_name}</strong></Link>
                 <span className="muted small">{new Date(a.created_at).toLocaleString()}</span>
                 <span className="spacer" />
-                <RecommendationBadge value={a.recommendation} />
+                {a.status !== "failed" && <RecommendationBadge value={a.recommendation} />}
                 <StatusBadge status={a.status} />
+                {a.reason && (a.status === "failed" || a.status === "degraded") && (
+                  <span className="row-reason">{a.reason}</span>
+                )}
               </li>
             ))}
           </ul>

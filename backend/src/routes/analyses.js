@@ -6,10 +6,11 @@ import { requireAuth } from "../auth.js";
 import { config } from "../config.js";
 import { one, query } from "../db.js";
 import { room } from "../events.js";
+import { CHAT_STATUSES, TERMINAL_STATUSES } from "../outcome.js";
 import { enqueueResume, enqueueStart } from "../queue.js";
 import { getCachedAnalysis, getNarrative, setCachedAnalysis } from "../redis.js";
 
-const TERMINAL = new Set(["completed", "invalid", "failed"]);
+const TERMINAL = TERMINAL_STATUSES;
 const uuid = z.uuid();
 
 const createBody = z.object({ startupName: z.string().trim().min(1).max(100) });
@@ -35,7 +36,8 @@ export function analysesRouter(io) {
   r.get("/", async (req, res) => {
     const { rows } = await query(
       `SELECT id, startup_name, status, created_at, completed_at,
-              final_report->>'investment_recommendation' AS recommendation
+              final_report->>'investment_recommendation' AS recommendation,
+              COALESCE(health->>'reason', error) AS reason
          FROM analyses WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100`,
       [req.user.id],
     );
@@ -109,7 +111,7 @@ export function analysesRouter(io) {
   r.post("/:id/chat", async (req, res) => {
     const parsed = chatBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "message required" });
-    if (req.analysis.status !== "completed") return res.status(409).json({ error: "chat opens when the analysis completes" });
+    if (!CHAT_STATUSES.has(req.analysis.status)) return res.status(409).json({ error: "chat opens when the analysis completes" });
     const id = req.analysis.id;
     await query("INSERT INTO chat_messages(analysis_id, role, content) VALUES ($1, 'user', $2)", [id, parsed.data.message]);
     let answer = "";

@@ -1,6 +1,7 @@
 """
 Offline demo server: the real FastAPI app with a scripted fake graph (no API keys needed).
 Useful for frontend/backend development and UI demos.
+FAKE_FAIL=all (or e.g. FAKE_FAIL=team) makes specialists fail with a rate-limit error.
 
     cd ai-service && python -m tests.fake_server     # serves on :8000
 """
@@ -61,6 +62,11 @@ def build(checkpointer):
             thinker.invoke("x")
             time.sleep(1.0)
             w({"event": "web_search_complete", "agent": name, "tool": "search_web", "query": f"{s['startup_name']} {name}"})
+            fail = os.getenv("FAKE_FAIL", "")  # "all" or a comma list of agents, to demo failed/partial runs
+            if fail == "all" or name in fail.split(","):
+                return {"specialist_reports": [{"name": name, "report": (
+                    f"[{name} agent error: RateLimitError: Error code: 429 - Rate limit reached for model "
+                    "openai/gpt-oss-120b on tokens per minute (TPM): Limit 8000]")}]}
             return {"specialist_reports": [{"name": name, "report": findings}]}
 
         return node

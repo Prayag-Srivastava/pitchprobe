@@ -37,6 +37,26 @@ def _serde() -> JsonPlusSerializer:
         return JsonPlusSerializer(pickle_fallback=True)
 
 
+def _wait_for_postgres(conninfo: str) -> None:
+    """Block until Postgres accepts connections, so a slow DB start doesn't crash the service."""
+    import time
+
+    import psycopg
+
+    attempts = settings.db_connect_retries
+    for attempt in range(1, attempts + 1):
+        try:
+            psycopg.connect(conninfo, connect_timeout=5).close()
+            return
+        except psycopg.OperationalError as exc:
+            if attempt == attempts:
+                raise RuntimeError(f"Could not connect to Postgres after {attempts} attempts: {exc}") from exc
+            delay = min(attempt, 5)
+            log.warning("Postgres not reachable yet (attempt %d/%d, %s); retrying in %ds",
+                        attempt, attempts, str(exc).splitlines()[0], delay)
+            time.sleep(delay)
+
+
 def get_checkpointer():
     """Create the checkpointer once per process."""
     global _checkpointer, _pool
@@ -53,8 +73,10 @@ def get_checkpointer():
                 conninfo=settings.database_url,
                 max_size=10,
                 kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
-                open=True,
+                open=False,
             )
+            _wait_for_postgres(settings.database_url)
+            _pool.open(wait=True, timeout=30)
             saver = PostgresSaver(_pool, serde=serde)
             saver.setup()  # creates checkpoint tables + runs LangGraph migrations
             log.info("Using PostgresSaver")

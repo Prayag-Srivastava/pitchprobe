@@ -1,6 +1,17 @@
 # Local full stack:  cp ai-service/.env.example ai-service/.env  (add GROQ/GOOGLE/TAVILY keys), then
 #   docker compose up --build        -> http://localhost:3000
+#
+# Postgres and Redis are NOT published to your machine by default (avoids clashes with other projects).
+# To reach them from the host (e.g. running services by hand), add the ports overlay:
+#   docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d postgres redis
+# Host ports for the app itself can be changed with FRONTEND_PORT / BACKEND_PORT / AI_SERVICE_PORT.
+#
+# If a previous `up` failed half-way, start clean with:  docker compose down --remove-orphans
 name: pitchprobe
+
+x-restart: &restart
+  restart: unless-stopped
+  networks: [pitchprobe]
 
 x-backend-env: &backend-env
   DATABASE_URL: postgresql://pitchprobe:pitchprobe@postgres:5432/pitchprobe
@@ -8,7 +19,7 @@ x-backend-env: &backend-env
   AI_SERVICE_URL: http://ai-service:8000
   AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:-dev-internal-key}
   JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me}
-  CORS_ORIGINS: http://localhost:3000
+  CORS_ORIGINS: http://localhost:${FRONTEND_PORT:-3000}
   UPLOAD_DIR: /data/uploads
 
 services:
@@ -19,21 +30,24 @@ services:
       POSTGRES_PASSWORD: pitchprobe
       POSTGRES_DB: pitchprobe
     volumes: [pgdata:/var/lib/postgresql/data]
-    ports: ["5432:5432"]
+    <<: *restart
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pitchprobe"]
+      test: ["CMD-SHELL", "pg_isready -U pitchprobe -d pitchprobe"]
       interval: 5s
-      retries: 10
+      timeout: 5s
+      retries: 20
+      start_period: 10s
 
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
     volumes: [redisdata:/data]
-    ports: ["6379:6379"]
+    <<: *restart
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
-      retries: 10
+      timeout: 5s
+      retries: 20
 
   ai-service:
     build: ./ai-service
@@ -43,36 +57,51 @@ services:
       AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:-dev-internal-key}
     volumes:
       - chroma:/app/chroma_db_advanced   # Chroma persists on a volume (embedded mode)
+    <<: *restart
     depends_on:
       postgres: { condition: service_healthy }
-    ports: ["8000:8000"]
+    ports: ["${AI_SERVICE_PORT:-8000}:8000"]
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
 
   backend:
     build: ./backend
     environment: *backend-env
     volumes: [uploads:/data/uploads]
+    <<: *restart
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
-      ai-service: { condition: service_started }
-    ports: ["4000:4000"]
+      ai-service: { condition: service_healthy }
+    ports: ["${BACKEND_PORT:-4000}:4000"]
 
   worker:
     build: ./backend
     command: ["node", "src/worker.js"]
     environment: *backend-env
+    <<: *restart
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
-      ai-service: { condition: service_started }
+      ai-service: { condition: service_healthy }
 
   frontend:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_API_URL: http://localhost:4000
-    depends_on: [backend]
-    ports: ["3000:3000"]
+        NEXT_PUBLIC_API_URL: http://localhost:${BACKEND_PORT:-4000}
+    <<: *restart
+    depends_on:
+      backend: { condition: service_started }
+    ports: ["${FRONTEND_PORT:-3000}:3000"]
+
+networks:
+  pitchprobe:
+    name: pitchprobe_net
 
 volumes:
   pgdata:

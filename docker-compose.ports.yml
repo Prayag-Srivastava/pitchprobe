@@ -1,0 +1,9 @@
+# Optional overlay: publish Postgres and Redis to your machine (bound to localhost only).
+#   docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d postgres redis
+# Change the host side if 5432/6379 are already used by another project:
+#   POSTGRES_HOST_PORT=5433 REDIS_HOST_PORT=6380 docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d
+services:
+  postgres:
+    ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"]
+  redis:
+    ports: ["127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"]

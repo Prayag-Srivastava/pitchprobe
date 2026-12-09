@@ -9,7 +9,7 @@ Event types (shared contract with the Express worker and the Next.js UI):
   narrative_token  {text}                synthesizer narrative (tag: synth-narrative)
   tool_event       {...custom payload}   get_stream_writer() events from tools
   interrupt        {payload}             graph paused, waiting for approval
-  completed        {status, final_report, final_summary}
+  completed        {status, final_report, final_summary, health}  (see health.py)
   error            {message}
 """
 
@@ -19,6 +19,7 @@ import logging
 import threading
 from typing import Any, Iterator
 
+from .health import _RATE_LIMIT, assess_run
 from .serialization import to_jsonable
 
 log = logging.getLogger("pitchprobe.api")
@@ -66,6 +67,7 @@ def describe_state(graph, thread_id: str) -> dict:
         status = "invalid"
     else:
         status = "completed"
+    health = assess_run(values) if status == "completed" else None
     return {
         "thread_id": thread_id,
         "status": status,
@@ -80,6 +82,7 @@ def describe_state(graph, thread_id: str) -> dict:
         "final_summary": values.get("final_memo") or values.get("final_summary"),
         "final_memo": values.get("final_memo"),
         "review": _review(values),
+        "health": health,
     }
 
 
@@ -157,10 +160,12 @@ def stream_run(graph, thread_id: str, graph_input: Any) -> Iterator[dict]:
                 "review": state.get("review"),
                 "validation_message": state.get("validation_message"),
                 "usage": tracker.summary() if tracker is not None else None,
+                "health": state.get("health"),
             }
     except Exception as exc:  # surfaced to the client instead of a broken stream
         log.exception("Run %s failed", thread_id)
-        yield {"type": "error", "message": f"{type(exc).__name__}: {exc}"}
+        message = f"{type(exc).__name__}: {exc}"
+        yield {"type": "error", "message": message, "rate_limited": bool(_RATE_LIMIT.search(message))}
     finally:
         with _running_lock:
             _running.discard(thread_id)

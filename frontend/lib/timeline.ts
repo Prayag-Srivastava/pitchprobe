@@ -2,9 +2,20 @@ import type { AgentEvent } from "./types";
 
 export interface NodeView {
   node: string;
-  status: "running" | "done" | "paused";
+  status: "running" | "done" | "paused" | "failed";
   tools: string[];
   thoughts: string;
+  error?: string;
+}
+
+/** A node update that carries a failed specialist report (error string) or review errors. */
+function nodeFailure(update: unknown): string | undefined {
+  if (!update || typeof update !== "object") return undefined;
+  const u = update as { specialist_reports?: { report?: unknown }[]; review_errors?: unknown[] };
+  const bad = (u.specialist_reports ?? []).find((r) => typeof r?.report === "string");
+  if (bad) return String(bad.report).replace(/^\[|\]$/g, "");
+  if (u.review_errors && u.review_errors.length > 0) return String(u.review_errors[0]);
+  return undefined;
 }
 
 const LABELS: Record<string, string> = {
@@ -55,7 +66,12 @@ export function buildTimeline(events: AgentEvent[]): NodeView[] {
         if (e.node) get(e.node).status = "running";
         break;
       case "node_completed":
-        if (e.node) get(e.node).status = "done";
+        if (e.node) {
+          const v = get(e.node);
+          const err = nodeFailure(e.update);
+          v.status = err ? "failed" : "done";
+          v.error = err;
+        }
         break;
       case "agent_token":
         if (e.node && e.text) get(e.node).thoughts += e.text;
