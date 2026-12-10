@@ -23,6 +23,8 @@ validate → supervisor → [market | risk | team]          Research (parallel)
 - **Live Streaming:** Real-time progress events and token-level narrative streaming
 - **Dual-LLM Synthesis:** Structured data layer + streamed narrative layer
 - **Production Patterns:** middleware stack (retries, call limits, token budget, dynamic model selection, PII redaction), guardrails (input validation, prompt-injection sanitizer, source grounding), rate limiting, token and cost tracking, node retry policies, graceful degradation
+- **Runs on free API keys:** agents spread across Groq models (one daily quota each), per-minute limits waited out, automatic fallback to Gemini when a quota runs out, an economy mode that trims tokens per run, and tokens logged per agent
+- **Demo replay:** any finished run can be exported and replayed in the live UI with no API calls ("Watch demo")
 - **Observability:** LangSmith tracing, LangGraph Studio, offline pytest suite, eval set with code and LLM-as-judge evaluators
 
 ## Tech Stack
@@ -30,8 +32,8 @@ validate → supervisor → [market | risk | team]          Research (parallel)
 **AI/ML:**
 - LangChain (agents, tools, RAG)
 - LangGraph (orchestration, state management, streaming)
-- Groq `openai/gpt-oss-120b` (reasoning/generation; any Groq model via `PITCHPROBE_MODEL` in `.env`)
-- Google Gemini (embeddings)
+- Groq `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` (one model per agent, set in `.env`)
+- Google Gemini (embeddings, and the fallback model when a Groq quota runs out)
 - ChromaDB (vector store)
 - Tavily (web search)
 
@@ -112,7 +114,8 @@ pip install -r requirements.txt
 # Configure API keys
 cp .env.example .env
 # Edit .env and add your GROQ_API_KEY, GOOGLE_API_KEY, TAVILY_API_KEY
-# Models are set in .env too (PITCHPROBE_MODEL, default openai/gpt-oss-120b).
+# Each agent has its own model setting (PITCHPROBE_MODEL_<AGENT>); the defaults suit free keys.
+# See docs/RUNNING.md ("Free API keys") for the model spread, Gemini fallback and ECONOMY_MODE.
 # If Groq retires a model, change it there: https://console.groq.com/docs/models
 
 # Build the vector store (one-time, from a pitch deck PDF)

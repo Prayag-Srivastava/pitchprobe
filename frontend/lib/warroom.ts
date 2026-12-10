@@ -30,6 +30,12 @@ export interface AgentState {
   startedAt?: number;
   endedAt?: number;
   error?: string;
+  /** "rate_limit" errors show as a short "Limit reached" badge; the raw text goes under details. */
+  errorKind?: "rate_limit" | "error";
+  errorDetail?: string;
+  /** Set when the agent's provider ran out of quota and the call went to the fallback model. */
+  fallback?: { from: string; to: string; reason: string };
+  note?: string;
   highlights: string[];
 }
 
@@ -42,6 +48,8 @@ export interface FeedItem {
   to?: AgentId[];
   kind: FeedKind;
   text: string;
+  /** Raw error text, folded away under "details" in the feed. */
+  detail?: string;
   tone?: "good" | "bad" | "warn" | "info";
 }
 
@@ -82,8 +90,32 @@ export interface WarRoom {
   round: number;
   startedAt?: number;
   endedAt?: number;
-  usage?: { total_tokens?: number; cost_usd?: number; [k: string]: unknown } | null;
+  usage?: Usage | null;
   events: number;
+}
+
+export interface Usage {
+  total_tokens?: number;
+  total_cost_usd?: number;
+  by_model?: Record<string, { input: number; output: number; calls: number }>;
+  by_agent?: Record<string, { input: number; output: number; calls: number; models?: string[] }>;
+  [k: string]: unknown;
+}
+
+const RATE_LIMIT = /rate[ _-]?limit|RateLimitError|\b429\b|too many requests|tokens per (minute|day)|\bTP[MD]\b|\bRP[MD]\b|quota/i;
+
+/** Short, human summary of an agent error, plus whether it is a provider limit. */
+export function describeAgentError(raw: string): { kind: "rate_limit" | "error"; short: string; detail: string } {
+  const detail = raw.replace(/^\[|\]$/g, "").trim();
+  if (RATE_LIMIT.test(detail)) {
+    const model = detail.match(/for model [`'"]?([\w./:-]+)/i)?.[1];
+    const window = /per day|\bTPD\b|\bRPD\b/i.test(detail) ? "daily" : /per minute|\bTPM\b|\bRPM\b/i.test(detail) ? "per-minute" : "";
+    const what = [window && `${window} limit`, model].filter(Boolean).join(" on ");
+    return { kind: "rate_limit", short: `Limit reached${what ? `: ${what}` : ""}`, detail };
+  }
+  const firstLine = detail.split("\n")[0];
+  const short = firstLine.length > 140 ? `${firstLine.slice(0, 137)}…` : firstLine;
+  return { kind: "error", short, detail };
 }
 
 /** An event plus the time it happened (ms). Stored events use created_at, live ones arrival time. */
@@ -109,13 +141,36 @@ const listNames = (ids: AgentId[]) => ids.map(name).join(", ");
 const s = (v: unknown) => (v == null ? "" : String(v));
 const asList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 
-function failureOf(update: unknown): string | undefined {
+/**
+ * Why an agent's step failed, from its node update. A node that finished is only
+ * "done" if its agent actually produced its output: review agents degrade softly
+ * (review_errors), the Writer leaves "[Synthesis failed ...]" and no report.
+ */
+function failureOf(id: AgentId, update: unknown, st: WarRoom): string | undefined {
   if (!update || typeof update !== "object") return undefined;
-  const u = update as { specialist_reports?: { report?: unknown }[]; review_errors?: unknown[] };
+  const u = update as {
+    specialist_reports?: { report?: unknown }[]; review_errors?: unknown[];
+    final_report?: unknown; final_summary?: unknown; final_memo?: unknown;
+  };
   const bad = (Array.isArray(u.specialist_reports) ? u.specialist_reports : []).find((r) => typeof r?.report === "string");
   if (bad) return String(bad.report).replace(/^\[|\]$/g, "");
   if (Array.isArray(u.review_errors) && u.review_errors.length > 0) return String(u.review_errors[0]);
+  if (id === "writer" && "final_report" in u && u.final_report == null) {
+    return s(u.final_summary).replace(/^\[|\]$/g, "") || "The Writer produced no memo.";
+  }
+  if (id === "editor") {
+    const memo = s(u.final_memo);
+    if (memo.startsWith("[Synthesis failed") || memo === "No report was produced.") return "Nothing to edit: the Writer did not produce a memo.";
+    if (st.agents.writer.status === "failed" && !u.final_memo) return "Nothing to edit: the Writer did not produce a memo.";
+  }
   return undefined;
+}
+
+function setError(a: AgentState, raw: string) {
+  const d = describeAgentError(raw);
+  a.error = d.short;
+  a.errorKind = d.kind;
+  a.errorDetail = d.detail;
 }
 
 function reportHighlights(id: AgentId, r: Record<string, unknown>): string[] {
@@ -187,6 +242,9 @@ export function applyEvents(prev: WarRoom, events: TimedEvent[]): WarRoom {
           a.startedAt = t;
           a.endedAt = undefined;
           a.error = undefined;
+          a.errorKind = undefined;
+          a.errorDetail = undefined;
+          a.note = undefined;
           if (a.runs > 1 && a.thoughts) a.thoughts += `\n\n── revision round ${a.runs - 1} ──\n`;
           if (id === "fact_check" && a.runs > 1) st.round = a.runs - 1;
           if (id === "fact_check") {
@@ -202,12 +260,12 @@ export function applyEvents(prev: WarRoom, events: TimedEvent[]): WarRoom {
           if (!id) break;
           const a = agent(id);
           const u = (e.update ?? {}) as Record<string, unknown>;
-          const err = failureOf(u);
-          a.status = err && ["market", "risk", "team"].includes(id) ? "failed" : "done";
+          const err = failureOf(id, u, st);
+          a.status = err ? "failed" : "done";
           a.endedAt = t;
           if (err) {
-            a.error = err;
-            feed({ from: id, kind: "error", text: err.slice(0, 220), tone: "bad" }, t);
+            setError(a, err);
+            feed({ from: id, kind: "error", text: a.error ?? err.slice(0, 160), detail: a.errorDetail, tone: "bad" }, t);
           }
           if (id === "validate") {
             if (u.is_valid === false) feed({ from: "validate", kind: "verdict", text: s(u.validation_message) || "Request rejected.", tone: "bad" }, t);
@@ -261,14 +319,31 @@ export function applyEvents(prev: WarRoom, events: TimedEvent[]): WarRoom {
             if (act === "reject") feed({ from: "approval", kind: "human", text: "You rejected the analysis.", tone: "bad" }, t);
             else if (act) feed({ from: "approval", kind: "human", text: act === "instructions" && instr ? `You approved with instructions: “${instr}”` : act === "edit" ? "You edited the findings and approved." : "You approved the findings.", tone: "good" }, t);
           }
-          if (id === "writer") {
+          if (id === "writer" && !err) {
             const fr = u.final_report as { investment_recommendation?: string } | undefined;
             if (fr?.investment_recommendation) a.highlights = [fr.investment_recommendation.replace(/_/g, " ")];
           }
-          if (id === "editor" && typeof u.final_memo === "string") {
+          if (id === "editor" && typeof u.final_memo === "string" && !err) {
             const head = u.final_memo.split("\n")[0].replace(/^#\s*/, "");
             a.highlights = [head.slice(0, 80)];
           }
+          break;
+        }
+
+        case "token_batch": {
+          // Tokens are stored in batches (backend/src/events.js) so a reload or a replay
+          // can show the agents' thoughts and the memo draft, not just the outcomes.
+          if (e.narrative) {
+            st.narrative += e.text ?? "";
+            agent("writer").tokens += Number(e.count ?? 1);
+            break;
+          }
+          if (!id || !e.text) break;
+          const a = agent(id);
+          a.thoughts += e.text;
+          if (a.thoughts.length > 12000) a.thoughts = a.thoughts.slice(-8000);
+          a.tokens += Number(e.count ?? 1);
+          if (id === "debate") st.debateLive += e.text;
           break;
         }
 
@@ -295,6 +370,20 @@ export function applyEvents(prev: WarRoom, events: TimedEvent[]): WarRoom {
           if (!aid) break;
           const a = agent(aid);
           const ev = s(e.event);
+          if (ev === "model_fallback") {
+            const from = s(e.from_model);
+            const to = s(e.to_model);
+            const reason = s(e.reason) || "provider refused the request";
+            a.fallback = { from, to, reason };
+            feed({ from: aid, kind: "status", text: `${reason} on ${from}: switched to ${to}.`, detail: s(e.detail) || undefined, tone: "warn" }, t);
+            break;
+          }
+          if (ev === "review_skipped") {
+            const reason = s(e.reason) || "not needed";
+            a.note = reason.startsWith("economy mode") ? "Round skipped: economy mode" : "Round skipped";
+            feed({ from: aid, kind: "status", text: `Skipped this round (${reason}).`, tone: "info" }, t);
+            break;
+          }
           if (ev === "review_started" || ev === "review_complete" || ev === "debate_started" || ev === "debate_verdict" || ev === "editor_complete") {
             handleReviewEvent(st, a, e, t, feed);
             break;
@@ -329,7 +418,11 @@ export function applyEvents(prev: WarRoom, events: TimedEvent[]): WarRoom {
           st.endedAt = t;
           st.usage = (e.usage as WarRoom["usage"]) ?? null;
           const health = e.health as { outcome?: string; reason?: string } | undefined;
-          for (const a of Object.values(st.agents)) if (a.status === "running") Object.assign(agent(a.id), { status: "done", endedAt: t });
+          for (const a of Object.values(st.agents)) {
+            if (a.status === "running") Object.assign(agent(a.id), { status: health?.outcome === "failed" ? "failed" : "done", endedAt: t });
+            // a tool whose "complete" event never arrived is not still running once the run is over
+            if (a.tools.some((c) => c.status === "running")) agent(a.id).tools = a.tools.map((c) => (c.status === "running" ? { ...c, status: "done" as const } : c));
+          }
           if (e.status === "invalid") feed({ from: "system", kind: "status", text: "Stopped: the request was not valid.", tone: "bad" }, t);
           else if (health?.outcome === "rejected") feed({ from: "system", kind: "status", text: "Run ended at the approval gate.", tone: "warn" }, t);
           else if (health?.outcome === "degraded") feed({ from: "system", kind: "status", text: `Memo published with gaps. ${s(health.reason)}`, tone: "warn" }, t);
@@ -341,7 +434,10 @@ export function applyEvents(prev: WarRoom, events: TimedEvent[]): WarRoom {
         case "error":
           st.endedAt = t;
           for (const a of Object.values(st.agents)) if (a.status === "running") Object.assign(agent(a.id), { status: "failed", endedAt: t });
-          feed({ from: "system", kind: "error", text: s(e.message).slice(0, 300), tone: "bad" }, t);
+          {
+            const d = describeAgentError(s(e.message));
+            feed({ from: "system", kind: "error", text: d.kind === "rate_limit" ? `Run stopped. ${d.short}.` : d.short, detail: d.detail, tone: "bad" }, t);
+          }
           break;
       }
     } catch (err) {
@@ -385,6 +481,23 @@ export function countVerdicts(claims: Claim[] | null): Record<string, number> {
   const out: Record<string, number> = {};
   for (const c of claims ?? []) out[c.verdict] = (out[c.verdict] ?? 0) + 1;
   return out;
+}
+
+export type PhaseState = "done" | "now" | "todo" | "skip" | "failed";
+
+/**
+ * State of each phase pill. A phase is "done" only if every agent in it that ran
+ * succeeded; one failed agent makes it "failed", and a phase nobody ran is "skip".
+ */
+export function phaseStates(st: WarRoom, phases: { agents: AgentId[] }[], ended: boolean): PhaseState[] {
+  const cur = currentPhase(st);
+  return phases.map((p, i) => {
+    const ran = p.agents.filter((x) => st.agents[x].status !== "idle");
+    const failed = ran.some((x) => st.agents[x].status === "failed");
+    if (ended) return failed ? "failed" : ran.length ? "done" : "skip";
+    if (i < cur) return failed ? "failed" : ran.length ? "done" : "skip";
+    return i === cur ? (failed ? "failed" : "now") : "todo";
+  });
 }
 
 /** Which phase index (0-based into PHASES) the run is in, from agent statuses. */

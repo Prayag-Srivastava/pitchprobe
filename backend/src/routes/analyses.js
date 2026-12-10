@@ -8,6 +8,7 @@ import { one, query } from "../db.js";
 import { room } from "../events.js";
 import { CHAT_STATUSES, TERMINAL_STATUSES } from "../outcome.js";
 import { enqueueResume, enqueueStart } from "../queue.js";
+import { exportRun } from "../runExport.js";
 import { getCachedAnalysis, getNarrative, setCachedAnalysis } from "../redis.js";
 
 const TERMINAL = TERMINAL_STATUSES;
@@ -77,6 +78,12 @@ export function analysesRouter(io) {
     const body = { analysis: a, events, narrative: TERMINAL.has(a.status) ? null : await getNarrative(a.id) };
     if (TERMINAL.has(a.status)) await setCachedAnalysis(a.id, body, config.reportCacheTtlSec);
     res.json(body);
+  });
+
+  // The run as JSON (events + result), for the demo replay: save it as frontend/public/demo/run.json.
+  r.get("/:id/export", async (req, res) => {
+    if (!TERMINAL.has(req.analysis.status)) return res.status(409).json({ error: "export is available when the run has finished" });
+    res.json(await exportRun(req.analysis));
   });
 
   r.post("/:id/resume", async (req, res) => {

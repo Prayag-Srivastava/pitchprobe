@@ -69,7 +69,7 @@ export default function Landing() {
           </p>
           <div className="hero-cta">
             <Link href={cta} className="btn btn-primary lg">Launch an analysis <Icon name="arrow" size={18} /></Link>
-            <a href="#how" className="btn btn-ghost lg"><Icon name="play" size={16} /> See the pipeline</a>
+            <Link href="/demo" className="btn btn-ghost lg"><Icon name="play" size={16} /> Watch demo</Link>
           </div>
           <div className="cast">
             {AGENTS.filter((a) => a.id !== "validate").map((a) => (

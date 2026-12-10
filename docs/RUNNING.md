@@ -58,7 +58,7 @@ cd frontend && npm install && npm run dev
 ## Tests
 
 ```bash
-cd ai-service && pytest tests -q                        # API tests with a fake graph, no keys needed
+cd ai-service && pytest tests -q                        # offline: fakes and a local mock of the Groq API, no keys or quota used
 cd backend && npm test                                   # unit tests
 TEST_DATABASE_URL=postgresql://pitchprobe:pitchprobe@localhost:5432/pitchprobe_test \
 REDIS_URL=redis://localhost:6379/15 npm test             # + end-to-end test (drops that DB's public schema!)
@@ -81,6 +81,44 @@ Create one project with Postgres and Redis plugins, then add four services from 
 as in `backend/.env.example` and `ai-service/.env.example`, using `${{Postgres.DATABASE_URL}}` and
 `${{Redis.REDIS_URL}}` references, and `http://ai-service.railway.internal:8000` for `AI_SERVICE_URL`.
 Give the AI service a volume mounted at `/app/chroma_db_advanced`.
+
+## Free API keys (Groq + Gemini free tiers)
+
+PitchProbe is tuned to run on free keys out of the box; nothing needs to change in `.env`.
+
+- **Agents are spread across Groq models.** On Groq's free tier every model has its own daily
+  token quota (about 200k tokens/day each for `openai/gpt-oss-120b`, `openai/gpt-oss-20b` and
+  `qwen/qwen3.8-27b`). The defaults put the market and risk specialists and the Writer on
+  gpt-oss-120b, the Fact-Checker, Critic and debate judge on qwen3.8-27b, and the Supervisor,
+  team specialist, debaters and Editor on gpt-oss-20b. Override one agent with
+  `PITCHPROBE_MODEL_<AGENT>` (`SUPERVISOR`, `MARKET`, `RISK`, `TEAM`, `FACT_CHECK`, `CRITIC`,
+  `JUDGE`, `DEBATE`, `WRITER`, `EDITOR`). Agents that call tools must use a model with tool calling.
+- **Rate limits are handled.** A per-minute 429 is waited out (up to `PITCHPROBE_RATE_LIMIT_MAX_WAIT`
+  seconds) and retried. A daily 429, or a request Groq refuses (5xx, retired model, malformed tool
+  call), is sent to Gemini (`PITCHPROBE_FALLBACK_MODEL`, default `gemini-3.5-flash-lite`, using your
+  `GOOGLE_API_KEY`) with the same messages and tools. The exhausted Groq model is skipped until its
+  quota resets, and the live feed shows "switched to gemini-3.5-flash-lite" on that agent's card.
+- **Economy mode** (`ECONOMY_MODE=true`, the default) uses fewer tokens per run: at most one revision
+  round and no second fact-check/critique of the revision, a revision gets only its last report and
+  the critic's notes, a debate runs only when the critic's score is below 8 (one topic at most),
+  verdict agents reason briefly, and web search keeps the top 3 results cut to 1,200 characters.
+  Set `ECONOMY_MODE=false` for the full review loop.
+- **Tokens per agent** are logged by the AI service at the end of each run and shown under the
+  finished analysis ("Tokens per agent"), so you can see which agent spends the most.
+
+## Demo replay ("Watch demo")
+
+The landing page's **Watch demo** button opens `/demo`, which replays a recorded run through the
+same war-room UI, event by event, with no backend and no API calls. To record one:
+
+1. Run an analysis that you like (completed or partial).
+2. Click **Export run** on its page and save the file as `frontend/public/demo/run.json`, or run
+   `docker compose exec backend node scripts/export-run.js > frontend/public/demo/run.json`
+   (latest finished analysis; pass an analysis id to pick another).
+3. Commit the file and rebuild the frontend.
+
+Without that file, `/demo` plays a scripted sample run. Agent thoughts and the memo draft are stored
+in batches (`token_batch` events), so runs recorded after this change replay with their live text.
 
 ## Optional: MCP (Part 11)
 The AI service can also run as an MCP server for Claude Desktop, Cursor or other agents

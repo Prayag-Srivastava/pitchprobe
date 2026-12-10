@@ -88,7 +88,7 @@ test("register -> analyze -> approve -> report -> chat", { skip: !enabled }, asy
   let res = await request(app).get(`/api/analyses/${id}`).set(auth);
   assert.equal(res.body.analysis.status, "awaiting_approval");
   assert.equal(res.body.analysis.interrupt.question, "Approve?");
-  assert.deepEqual(res.body.events.map((e) => e.type), ["run_started", "node_started", "tool_event", "node_completed", "interrupt"]);
+  assert.deepEqual(res.body.events.map((e) => e.type), ["run_started", "node_started", "token_batch", "tool_event", "node_completed", "interrupt"]);
 
   // chat is closed until completion; other users can't see it
   assert.equal((await request(app).post(`/api/analyses/${id}/chat`).set(auth).send({ message: "hi" })).status, 409);
@@ -108,6 +108,19 @@ test("register -> analyze -> approve -> report -> chat", { skip: !enabled }, asy
   assert.equal(res.body.analysis.final_summary, "Great team.");
   res = await request(app).get(`/api/analyses/${id}`).set(auth);
   assert.equal(res.body.cached, true);
+  // token batches keep the thoughts and the memo draft for reloads and replays
+  const narrative = res.body.events.filter((e) => e.type === "token_batch" && e.payload.narrative);
+  assert.equal(narrative.map((e) => e.payload.text).join(""), "Great team.");
+
+  // export for the demo replay: every stored event with its offset, plus the result
+  const exp = await request(app).get(`/api/analyses/${id}/export`).set(auth);
+  assert.equal(exp.status, 200);
+  assert.equal(exp.body.format, "pitchprobe-run@1");
+  assert.equal(exp.body.analysis.final_summary, "Great team.");
+  assert.equal(exp.body.events[0].type, "run_started");
+  assert.equal(exp.body.events[0].t, 0);
+  assert.ok(exp.body.events.every((e, i, all) => i === 0 || e.t >= all[i - 1].t));
+  assert.equal(exp.body.events.at(-1).type, "completed");
 
   res = await request(app).post(`/api/analyses/${id}/chat`).set(auth).send({ message: "Verdict?" });
   assert.equal(res.status, 200);

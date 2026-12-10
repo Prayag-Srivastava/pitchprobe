@@ -81,7 +81,32 @@ function AgentCardImpl({ agent, now, ended, extra }: { agent: AgentState; now: n
         </ul>
       )}
 
-      {agent.error && <div className="agent-error"><Icon name="alert" size={14} /> {agent.error.slice(0, 260)}</div>}
+      {agent.error && (
+        <div className={`agent-error ${agent.errorKind === "rate_limit" ? "is-limit" : ""}`}>
+          <div className="agent-error-line">
+            <Icon name="alert" size={14} />
+            {agent.errorKind === "rate_limit" ? <span className="badge-limit">Limit reached</span> : null}
+            <span>{agent.errorKind === "rate_limit" ? agent.error.replace(/^Limit reached:?\s*/, "") || "Provider quota used up" : agent.error}</span>
+          </div>
+          {agent.errorDetail && agent.errorDetail !== agent.error && (
+            <details className="err-details">
+              <summary>details</summary>
+              <pre>{agent.errorDetail}</pre>
+            </details>
+          )}
+        </div>
+      )}
+
+      {(agent.fallback || agent.note) && (
+        <div className="agent-notes">
+          {agent.fallback && (
+            <span className="chip chip-warn" title={`${agent.fallback.reason} on ${agent.fallback.from}`}>
+              via {agent.fallback.to}
+            </span>
+          )}
+          {agent.note && <span className="chip chip-muted">{agent.note}</span>}
+        </div>
+      )}
 
       {agent.highlights.length > 0 && (
         <div className="agent-highlights">

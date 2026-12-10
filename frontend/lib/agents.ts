@@ -29,7 +29,7 @@ export const AGENTS: AgentMeta[] = [
   { id: "critic", name: "Critic", role: "Scores quality, sends weak work back", color: "#f97316", icon: "gavel", nodes: ["critic"], group: "review" },
   { id: "debate", name: "Debate Chamber", role: "Bull vs bear, with a judge", color: "#c084fc", icon: "scale", nodes: ["debate"], group: "review" },
   { id: "approval", name: "You", role: "Approve, steer or reject", color: "#e2e8f0", icon: "hand", nodes: ["approval_gate"], group: "human" },
-  { id: "writer", name: "Writer", role: "Drafts the investment memo", color: "#60a5fa", icon: "pen", nodes: ["synthesizer"], group: "output" },
+  { id: "writer", name: "Writer", role: "Drafts the investment memo", color: "#60a5fa", icon: "pen", nodes: ["synthesizer", "writer"], group: "output" },
   { id: "editor", name: "Editor", role: "Tightens claims, final polish", color: "#2dd4bf", icon: "sparkle", nodes: ["editor"], group: "output" },
 ];
 

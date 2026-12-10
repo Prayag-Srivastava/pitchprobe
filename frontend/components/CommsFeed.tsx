@@ -67,6 +67,12 @@ function Feed({ items, live, startedAt }: { items: FeedItem[]; live: boolean; st
                 <span className="msg-time">{startedAt ? `+${Math.max(0, Math.round((m.t - startedAt) / 1000))}s` : ""}</span>
               </div>
               <div className="msg-text">{m.text}</div>
+              {m.detail && (
+                <details className="err-details">
+                  <summary>details</summary>
+                  <pre>{m.detail}</pre>
+                </details>
+              )}
             </div>
           </div>
         ))}
