@@ -163,7 +163,7 @@ def test_editor_fixes_same_figure_growth():
     assert "grow to $137 B" not in out.memo_markdown and "$137.4B by 2032" in out.memo_markdown
 
 
-def test_debate_reports_skipped_topics(monkeypatch):
+def test_debate_reports_skipped_topics(monkeypatch, full_review):
     from pitchprobe.agents import debate as debate_mod
     from pitchprobe.graph import review
 

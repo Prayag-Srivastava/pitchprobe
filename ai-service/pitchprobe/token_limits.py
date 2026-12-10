@@ -192,11 +192,67 @@ def fallback_for(model: str) -> Optional[str]:
     return None
 
 
+class ModelsExhausted(RuntimeError):
+    """Every Groq model this call could use is marked as out of daily quota."""
+
+
+def _sleep(seconds: float) -> None:
+    import time
+
+    time.sleep(seconds)
+
+
+def _transient(exc: BaseException) -> bool:
+    from pitchprobe.fallback import status_of
+
+    code = status_of(exc)
+    return (code is not None and code >= 500) or type(exc).__name__ in ("APIConnectionError", "APITimeoutError")
+
+
+def _call_with_rate_limit_retry(call, model: str):
+    """
+    Run ``call`` and recover from Groq's short-lived limits in place:
+      * per-minute 429: wait retry-after (if it is at most RATE_LIMIT_MAX_WAIT) and resend;
+      * daily 429: mark the model exhausted and raise at once (waiting will not help);
+      * a 5xx / connection error: resend once after a second.
+    Anything still failing is raised for the caller's fallback.
+    """
+    from pitchprobe import fallback as fb
+
+    transient_retried = False
+    attempt = 0
+    while True:
+        try:
+            return call()
+        except Exception as e:
+            if fb.is_rate_limited(e):
+                wait = fb.retry_after_seconds(e)
+                if fb.is_daily_limit(e) or (wait is not None and wait > config.RATE_LIMIT_MAX_WAIT):
+                    if fb.is_daily_limit(e):
+                        fb.mark_exhausted(model, wait)
+                    raise
+                if attempt >= config.RATE_LIMIT_RETRIES:
+                    raise
+                attempt += 1
+                _sleep(min((wait if wait is not None else 2.0 * attempt) + 0.25, config.RATE_LIMIT_MAX_WAIT))
+                continue
+            if _transient(e) and not transient_retried:
+                transient_retried = True
+                _sleep(1.0)
+                continue
+            raise
+
+
 class TokenLimitedChatGroq(ChatGroq):
-    """ChatGroq that fits each request under the TPM limit and recovers from 413s."""
+    """
+    ChatGroq for the free tier: fits each request under the TPM limit and recovers
+    from 413s (above), waits out per-minute 429s, and hands the call to the Gemini
+    fallback (pitchprobe/fallback.py) on a daily 429 or a refused request.
+    """
 
     tpm_limit: int = Field(default_factory=lambda: DEFAULT_TPM_LIMIT)
     fallback_model: Optional[str] = None
+    use_provider_fallback: bool = True
 
     # -- helpers
     def _fit(self, messages, kwargs, model: str | None = None):
@@ -214,86 +270,159 @@ class TokenLimitedChatGroq(ChatGroq):
         return self.model_copy(update={"model_name": name, "fallback_model": None})
 
     def _attempts(self):
+        from pitchprobe.fallback import is_exhausted
+
+        # A daily-exhausted model goes straight to the provider fallback; the other Groq
+        # model is only for 413s, so one exhausted quota doesn't drain the next one.
+        if is_exhausted(self.model_name):
+            return
         yield self
-        fb = self._fallback()
-        if fb is not None:
-            yield fb
+        alt = self._fallback()
+        if alt is not None and not is_exhausted(alt.model_name):
+            yield alt
+
+    def _provider_fallback_ok(self, exc: BaseException) -> bool:
+        from pitchprobe import fallback as fb
+
+        if not self.use_provider_fallback or not fb.fallback_available():
+            return False
+        return isinstance(exc, ModelsExhausted) or fb.should_fall_back(exc)
+
+    def _fallback_llm(self, kwargs: dict):
+        from pitchprobe import fallback as fb
+
+        return fb.bound_fallback(kwargs, kwargs.get("max_tokens") or self.max_tokens, self.temperature)
+
+    @staticmethod
+    def _as_result(message):
+        from langchain_core.outputs import ChatGeneration, ChatResult
+
+        model = (message.response_metadata or {}).get("model_name") or config.FALLBACK_MODEL
+        return ChatResult(generations=[ChatGeneration(message=message)], llm_output={"model_name": model, "token_usage": {}})
 
     # -- sync
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+    def _groq_generate(self, messages, stop=None, run_manager=None, **kwargs):
         last: BaseException | None = None
         for target in self._attempts():
             for _ in range(2):  # fit, and refit once with what a 413 taught us
                 msgs, kw, est = target._fit(messages, kwargs)
                 try:
-                    return ChatGroq._generate(target, msgs, stop=stop, run_manager=run_manager, **kw)
+                    return _call_with_rate_limit_retry(
+                        lambda: ChatGroq._generate(target, msgs, stop=stop, run_manager=run_manager, **kw),
+                        target.model_name)
                 except Exception as e:
                     if not is_request_too_large(e):
                         raise
                     last = e
                     learn_from_413(target.model_name, e, kw["max_tokens"], est)
-        raise last  # type: ignore[misc]
+        if last is not None:
+            raise last
+        raise ModelsExhausted(f"{self.model_name}: daily token limit reached")
 
-    def _stream(self, messages, stop=None, run_manager=None, **kwargs) -> Iterator:
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        from pitchprobe.fallback import announce_fallback
+
+        try:
+            return self._groq_generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+        except Exception as e:
+            if not self._provider_fallback_ok(e):
+                raise
+            announce_fallback(self.model_name, e)
+            msg = self._fallback_llm(kwargs).invoke(messages, stop=stop)
+            return self._as_result(msg)
+
+    def _groq_stream(self, messages, stop=None, run_manager=None, **kwargs) -> Iterator:
         last: BaseException | None = None
         for target in self._attempts():
             for _ in range(2):
                 msgs, kw, est = target._fit(messages, kwargs)
-                gen = ChatGroq._stream(target, msgs, stop=stop, run_manager=run_manager, **kw)
+
+                def first_chunk():
+                    g = ChatGroq._stream(target, msgs, stop=stop, run_manager=run_manager, **kw)
+                    return g, next(g, None)
+
                 try:
-                    first = next(gen)
-                except StopIteration:
-                    return
+                    gen, first = _call_with_rate_limit_retry(first_chunk, target.model_name)
                 except Exception as e:
                     if not is_request_too_large(e):
                         raise
                     last = e
                     learn_from_413(target.model_name, e, kw["max_tokens"], est)
                     continue
+                if first is None:
+                    return
                 yield first
                 yield from gen
                 return
-        raise last  # type: ignore[misc]
+        if last is not None:
+            raise last
+        raise ModelsExhausted(f"{self.model_name}: daily token limit reached")
 
-    # -- async
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs) -> Iterator:
+        from langchain_core.outputs import ChatGenerationChunk
+
+        from pitchprobe.fallback import announce_fallback
+
+        started = False
+        try:
+            for chunk in self._groq_stream(messages, stop=stop, run_manager=run_manager, **kwargs):
+                started = True
+                yield chunk
+            return
+        except Exception as e:
+            if started or not self._provider_fallback_ok(e):
+                raise
+            announce_fallback(self.model_name, e)
+        for piece in self._fallback_llm(kwargs).stream(messages, stop=stop):
+            gen = ChatGenerationChunk(message=piece)
+            if run_manager:
+                run_manager.on_llm_new_token(piece.text, chunk=gen)
+            yield gen
+
+    # -- async (the graph runs sync; these keep the same behaviour for async callers)
     async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
-        last: BaseException | None = None
-        for target in self._attempts():
-            for _ in range(2):
-                msgs, kw, est = target._fit(messages, kwargs)
-                try:
-                    return await ChatGroq._agenerate(target, msgs, stop=stop, run_manager=run_manager, **kw)
-                except Exception as e:
-                    if not is_request_too_large(e):
-                        raise
-                    last = e
-                    learn_from_413(target.model_name, e, kw["max_tokens"], est)
-        raise last  # type: ignore[misc]
+        from pitchprobe.fallback import announce_fallback
+
+        try:
+            last: BaseException | None = None
+            for target in self._attempts():
+                for _ in range(2):
+                    msgs, kw, est = target._fit(messages, kwargs)
+                    try:
+                        return await ChatGroq._agenerate(target, msgs, stop=stop, run_manager=run_manager, **kw)
+                    except Exception as e:
+                        if not is_request_too_large(e):
+                            raise
+                        last = e
+                        learn_from_413(target.model_name, e, kw["max_tokens"], est)
+            raise last or ModelsExhausted(f"{self.model_name}: daily token limit reached")
+        except Exception as e:
+            if not self._provider_fallback_ok(e):
+                raise
+            from pitchprobe import fallback as fb
+
+            if fb.is_daily_limit(e):
+                fb.mark_exhausted(self.model_name, fb.retry_after_seconds(e))
+            announce_fallback(self.model_name, e)
+            return self._as_result(await self._fallback_llm(kwargs).ainvoke(messages, stop=stop))
 
     async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
-        last: BaseException | None = None
-        for target in self._attempts():
-            for _ in range(2):
-                msgs, kw, est = target._fit(messages, kwargs)
-                gen = ChatGroq._astream(target, msgs, stop=stop, run_manager=run_manager, **kw)
-                try:
-                    first = await gen.__anext__()
-                except StopAsyncIteration:
-                    return
-                except Exception as e:
-                    if not is_request_too_large(e):
-                        raise
-                    last = e
-                    learn_from_413(target.model_name, e, kw["max_tokens"], est)
-                    continue
-                yield first
-                async for chunk in gen:
-                    yield chunk
-                return
-        raise last  # type: ignore[misc]
+        # Not used by the graph; one full response is enough for async streaming callers.
+        result = await self._agenerate(messages, stop=stop, run_manager=run_manager, **kwargs)
+        from langchain_core.messages import AIMessageChunk
+        from langchain_core.outputs import ChatGenerationChunk
+
+        msg = result.generations[0].message
+        calls = [{"name": tc["name"], "args": json.dumps(tc.get("args", {})), "id": tc.get("id"), "index": i}
+                 for i, tc in enumerate(getattr(msg, "tool_calls", None) or [])]
+        chunk = AIMessageChunk(content=msg.content, tool_call_chunks=calls,
+                               usage_metadata=getattr(msg, "usage_metadata", None),
+                               response_metadata=msg.response_metadata, id=msg.id)
+        yield ChatGenerationChunk(message=chunk)
 
 
 __all__ = [
     "TokenLimitedChatGroq", "estimate_tokens", "fit_request", "trim_messages_to",
     "is_request_too_large", "learn_from_413", "tpm_limit_for", "fallback_for", "reset_learned",
+    "ModelsExhausted",
 ]

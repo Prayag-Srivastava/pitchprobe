@@ -68,14 +68,14 @@ def _with_instructions(prompt: str, custom: str | None) -> str:
 
 def _structured_llm():
     return (
-        get_chat_model("synth_structured")
+        get_chat_model("synth_structured", agent="writer")
         .with_config({"tags": ["nostream"]})
         .with_structured_output(FinalInvestmentReport)
     )
 
 
 def _narrative_llm():
-    return get_chat_model("synth_narrative").with_config({"tags": [NARRATIVE_TAG]})
+    return get_chat_model("synth_narrative", agent="writer").with_config({"tags": [NARRATIVE_TAG]})
 
 
 def _narrative_input(r: FinalInvestmentReport) -> str:

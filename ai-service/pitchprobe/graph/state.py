@@ -59,6 +59,7 @@ class PitchProbeState(TypedDict, total=False):
     critique: Optional[dict]
     review_round: int
     revision_feedback: dict[str, str]
+    revision_context: dict[str, str]   # {specialist: previous report + critic notes} for a re-run
     debates: list[dict]
     review_errors: Annotated[list[str], merge_errors]
     # Output

@@ -147,6 +147,8 @@ def stream_run(graph, thread_id: str, graph_input: Any) -> Iterator[dict]:
                 payload = to_jsonable(data)
                 yield {"type": "tool_event", **(payload if isinstance(payload, dict) else {"data": payload})}
 
+        if tracker is not None and tracker.by_agent:
+            log.info("Run %s tokens per agent:\n%s", thread_id, tracker.table())
         state = describe_state(graph, thread_id)
         if state["status"] == "awaiting_approval":
             yield {"type": "interrupt", "payload": state["interrupt"]}

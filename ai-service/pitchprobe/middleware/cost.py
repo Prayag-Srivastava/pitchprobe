@@ -68,10 +68,28 @@ class ModelUsage:
 # LangChain merges callback handlers with set(), so an unhashable tracker made
 # every model call that has bound config (bind_tools, with_config, structured
 # output) raise "TypeError: unhashable type: 'CostTracker'".
+def agent_from_metadata(metadata: Optional[dict]) -> str:
+    """
+    Which PitchProbe agent made a model call, from LangGraph's run metadata.
+    Calls inside a create_agent sub-agent run in its "model" node, so the outer
+    graph node is read from the checkpoint namespace ("market_specialist:<id>|model:<id>").
+    """
+    meta = metadata or {}
+    ns = meta.get("langgraph_checkpoint_ns") or meta.get("checkpoint_ns") or ""
+    node = ns.split("|", 1)[0].split(":", 1)[0] if ns else ""
+    node = node or meta.get("langgraph_node") or ""
+    if node.endswith("_specialist"):
+        return node[: -len("_specialist")]
+    return {"synthesizer": "writer"}.get(node, node or "other")
+
+
 @dataclass(eq=False)
 class CostTracker(BaseCallbackHandler):
     budget_usd: Optional[float] = None
     by_model: dict[str, ModelUsage] = field(default_factory=dict)
+    by_agent: dict[str, ModelUsage] = field(default_factory=dict)
+    agent_models: dict[str, set] = field(default_factory=dict)
+    _run_agent: dict = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     # BaseCallbackHandler flags
@@ -82,14 +100,25 @@ class CostTracker(BaseCallbackHandler):
         super().__init__()
 
     # -- recording ---------------------------------------------------
-    def record(self, model: str, input_tokens: int, output_tokens: int) -> None:
+    def record(self, model: str, input_tokens: int, output_tokens: int, agent: Optional[str] = None) -> None:
         with self._lock:
-            u = self.by_model.setdefault(model or "unknown", ModelUsage())
-            u.input_tokens += int(input_tokens or 0)
-            u.output_tokens += int(output_tokens or 0)
-            u.calls += 1
+            targets = [self.by_model.setdefault(model or "unknown", ModelUsage())]
+            if agent:
+                targets.append(self.by_agent.setdefault(agent, ModelUsage()))
+                self.agent_models.setdefault(agent, set()).add(model or "unknown")
+            for u in targets:
+                u.input_tokens += int(input_tokens or 0)
+                u.output_tokens += int(output_tokens or 0)
+                u.calls += 1
 
-    def on_llm_end(self, response: LLMResult, **kwargs: Any) -> None:
+    def on_chat_model_start(self, serialized, messages, *, run_id=None, metadata=None, **kwargs: Any) -> None:
+        if run_id is not None:
+            with self._lock:
+                self._run_agent[run_id] = agent_from_metadata(metadata)
+
+    def on_llm_end(self, response: LLMResult, *, run_id=None, **kwargs: Any) -> None:
+        with self._lock:
+            agent = self._run_agent.pop(run_id, None) if run_id is not None else None
         for gens in response.generations:
             for gen in gens:
                 msg = getattr(gen, "message", None)
@@ -98,7 +127,11 @@ class CostTracker(BaseCallbackHandler):
                 meta = msg.response_metadata or {}
                 model = meta.get("model_name") or meta.get("model") or "unknown"
                 self.record(model, msg.usage_metadata.get("input_tokens", 0),
-                            msg.usage_metadata.get("output_tokens", 0))
+                            msg.usage_metadata.get("output_tokens", 0), agent=agent)
+
+    def on_llm_error(self, error: BaseException, *, run_id=None, **kwargs: Any) -> None:
+        with self._lock:
+            self._run_agent.pop(run_id, None)
 
     # -- reporting ---------------------------------------------------
     @property
@@ -126,7 +159,23 @@ class CostTracker(BaseCallbackHandler):
                 m: {"input": u.input_tokens, "output": u.output_tokens, "calls": u.calls}
                 for m, u in self.by_model.items()
             },
+            "by_agent": {
+                a: {"input": u.input_tokens, "output": u.output_tokens, "calls": u.calls,
+                    "models": sorted(self.agent_models.get(a, ()))}
+                for a, u in sorted(self.by_agent.items(), key=lambda kv: -kv[1].total_tokens)
+            },
         }
+
+    def table(self) -> str:
+        """Tokens per agent as a small text table, for logs and the CLI."""
+        rows = [f"{'agent':<12}{'calls':>6}{'input':>9}{'output':>9}  models"]
+        for a, u in sorted(self.by_agent.items(), key=lambda kv: -kv[1].total_tokens):
+            rows.append(f"{a:<12}{u.calls:>6}{u.input_tokens:>9}{u.output_tokens:>9}  "
+                        + ", ".join(sorted(self.agent_models.get(a, ()))))
+        rows.append(f"{'total':<12}{sum(u.calls for u in self.by_model.values()):>6}"
+                    f"{sum(u.input_tokens for u in self.by_model.values()):>9}"
+                    f"{sum(u.output_tokens for u in self.by_model.values()):>9}")
+        return "\n".join(rows)
 
     # -- context management -----------------------------------------
     def __enter__(self) -> "CostTracker":

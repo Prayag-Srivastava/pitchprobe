@@ -57,7 +57,7 @@ def route_after_validation(state: PitchProbeState) -> str:
 
 def _supervisor_llm():
     return (
-        get_chat_model("supervisor")
+        get_chat_model("supervisor", agent="supervisor")
         .with_config({"tags": ["nostream"]})
         .with_structured_output(SupervisorDecision)
     )
@@ -88,7 +88,7 @@ def route_to_specialists(state: PitchProbeState) -> list[Send]:
 def _finalize_specialist(spec: SpecialistSpec, result: dict):
     """Force the report as a tool call when the agent ended without it."""
     return force_structured_response(
-        result, spec.schema, lambda: get_chat_model("specialist"),
+        result, spec.schema, lambda: get_chat_model("specialist", agent=spec.key),
         f"You are the {spec.key} specialist in a VC due diligence system. "
         f"Write the {spec.schema.__name__} for the startup from the evidence gathered.",
     )

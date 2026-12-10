@@ -56,7 +56,7 @@ def build_specialist(
     temperature: float = 0.2,
 ):
     model = get_chat_model(
-        "specialist", model=model_name, provider=model_provider, temperature=temperature
+        "specialist", agent=agent_key, model=model_name, provider=model_provider, temperature=temperature
     )
     tools = [
         *make_deck_tools(agent_key, deck_query_examples),

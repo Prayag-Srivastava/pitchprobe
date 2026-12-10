@@ -11,6 +11,9 @@ os.environ.setdefault("GROQ_API_KEY", "test-key")
 os.environ.setdefault("TAVILY_API_KEY", "test-key")
 os.environ.setdefault("GOOGLE_API_KEY", "test-key")
 os.environ["LANGSMITH_TRACING"] = "false"
+# The Gemini fallback must never be reached by accident (GOOGLE_API_KEY above is fake);
+# tests that cover it turn it on with a fake model (see test_free_tier.py).
+os.environ["PITCHPROBE_FALLBACK"] = "false"
 os.environ.setdefault("DATABASE_URL", "")
 os.environ.setdefault("AI_SERVICE_API_KEY", "")
 
@@ -60,3 +63,11 @@ class FakeAgent:
     def invoke(self, inputs, config=None):
         self.calls.append(inputs)
         return {"structured_response": self.structured, "messages": []}
+
+
+@pytest.fixture
+def full_review(monkeypatch):
+    """Run with ECONOMY_MODE off: the full review loop (second review round, every debate)."""
+    from pitchprobe import config
+
+    monkeypatch.setattr(config, "ECONOMY_MODE", False)

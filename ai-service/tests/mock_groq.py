@@ -57,12 +57,15 @@ class Handler(BaseHTTPRequestHandler):
     chars_per_token: float = 4.0          # how the mock counts input tokens
     always_413: set = set()               # models that always answer 413
     no_final_answer: set = set()          # structured tools the model "forgets" to call unless forced
+    daily_limited: set = set()            # models whose daily token quota (TPD) is used up -> 429
+    minute_limited: dict = {}             # model -> how many per-minute (TPM) 429s to send before answering
 
     @classmethod
     def reset(cls) -> None:
         cls.requests.clear()
         cls.tpm_limit, cls.chars_per_token = None, 4.0
         cls.always_413, cls.no_final_answer = set(), set()
+        cls.daily_limited, cls.minute_limited = set(), {}
 
     @classmethod
     def input_tokens(cls, body: dict) -> int:
@@ -96,6 +99,18 @@ class Handler(BaseHTTPRequestHandler):
                 f"`on_demand` on tokens per minute (TPM): Limit {limit}, Requested "
                 f"{max(requested, limit + 1)}, please reduce your message size and try again."),
                 type_="tokens", code="rate_limit_exceeded")
+        if model in Handler.daily_limited:
+            return self._error(429, (
+                f"Rate limit reached for model `{model}` in organization `org_mock` service tier "
+                "`on_demand` on tokens per day (TPD): Limit 200000, Used 199818, Requested 1906. "
+                "Please try again in 12m26.4s. Need more tokens? Upgrade to Dev Tier today."),
+                type_="tokens", code="rate_limit_exceeded")
+        if Handler.minute_limited.get(model, 0) > 0:
+            Handler.minute_limited[model] -= 1
+            return self._error(429, (
+                f"Rate limit reached for model `{model}` in organization `org_mock` service tier "
+                "`on_demand` on tokens per minute (TPM): Limit 8000, Used 7200, Requested 1500. "
+                "Please try again in 1.2s."), type_="tokens", code="rate_limit_exceeded")
         forced = isinstance(body.get("tool_choice"), dict)
         if structured and structured["name"] in Handler.no_final_answer and had_tool_result and not forced:
             # gpt-oss sometimes ends with prose instead of the structured tool call.

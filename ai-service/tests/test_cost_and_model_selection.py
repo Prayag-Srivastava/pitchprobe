@@ -57,8 +57,12 @@ def test_budget_aware_model_downgrades_when_near_budget():
 
 
 def test_model_for_role_env_override_and_reasoning(monkeypatch):
+    from pitchprobe import config
+
     spec = model_for_role("critic")
-    assert spec["model"] == "openai/gpt-oss-120b" and spec["reasoning_effort"] == "medium"
+    assert spec["model"] == config.agent_model("critic") == "qwen/qwen3.8-27b"
+    assert spec["reasoning_effort"] == ("low" if config.ECONOMY_MODE else "medium")  # verdict agent
+    assert model_for_role("editor")["reasoning_effort"] == "medium"
     monkeypatch.setenv("PITCHPROBE_MODEL_CRITIC", "some-plain-model")
     spec = model_for_role("critic")
     assert spec["model"] == "some-plain-model" and "reasoning_effort" not in spec
@@ -70,7 +74,8 @@ def test_no_retired_model_defaults():
     from pitchprobe.middleware import model_selection
 
     for name in (config.DEFAULT_MODEL, config.BIG_MODEL, config.SMALL_MODEL,
-                 *(r["model"] for r in model_selection.ROLE_DEFAULTS.values())):
+                 *(r["model"] for r in model_selection.ROLE_DEFAULTS.values() if "model" in r),
+                 *config.AGENT_MODEL_DEFAULTS.values()):
         assert "llama-3" not in name, name
 
 

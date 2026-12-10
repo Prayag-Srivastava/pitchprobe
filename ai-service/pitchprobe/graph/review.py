@@ -36,6 +36,18 @@ from pitchprobe.agents.review_schemas import (
 
 MAX_REVIEW_ROUNDS = int(os.getenv("PITCHPROBE_MAX_REVIEW_ROUNDS", "1"))
 SPECIALIST_NODE = "{}_specialist"
+PREVIOUS_REPORT_CHARS = 3500
+
+
+def economy() -> bool:
+    """ECONOMY_MODE (pitchprobe/config.py), read at call time so tests can flip it."""
+    from pitchprobe import config
+
+    return config.ECONOMY_MODE
+
+
+def _skip(agent: str, reason: str) -> None:
+    _emit({"event": "review_skipped", "agent": agent, "reason": reason})
 
 
 def _emit(event: dict) -> None:
@@ -74,6 +86,11 @@ def make_fact_check_node(agent_factory: Optional[Callable[[], Any]] = None):
 
         from pitchprobe.agents._review_common import successful_reports
 
+        if economy() and (state.get("review_round") or 0) >= 1 and state.get("fact_check"):
+            # Economy mode: the revised reports keep the first fact-check instead of a
+            # second full verification pass (the most token-hungry agent in the loop).
+            _skip("fact_check", "economy mode: revised reports keep the first fact-check")
+            return {}
         _emit({"event": "review_started", "agent": "fact_check", "round": state.get("review_round", 0)})
         if not successful_reports(_reports(state)):
             # Nothing to verify; don't spend LLM calls on error strings.
@@ -113,6 +130,10 @@ def make_critic_node(llm=None, max_rounds: int | None = None):
         from pitchprobe.agents._review_common import successful_reports
 
         rnd = state.get("review_round", 0) or 0
+        if economy() and rnd >= 1 and state.get("critique"):
+            # Economy mode: one revision round, and no second critique of the revision.
+            _skip("critic", "economy mode: one revision round, no second review")
+            return {"revision_feedback": {}}
         fc = _load(FactCheckReport, state.get("fact_check"))
         if not successful_reports(_reports(state)):
             crit = CritiqueReport(overall_quality=1, agent_critiques=[], contested_points=[])
@@ -130,7 +151,8 @@ def make_critic_node(llm=None, max_rounds: int | None = None):
 
         available = set(normalize_reports(_reports(state)))
         feedback: dict[str, str] = {}
-        if rnd < max_rounds:
+        rounds = min(max_rounds, 1) if economy() else max_rounds
+        if rnd < rounds:
             for c in crit.agent_critiques:
                 if c.agent in crit.needs_revision and c.agent in available:
                     feedback[c.agent] = c.revision_request or ""
@@ -159,11 +181,12 @@ def make_route_after_critic(next_node: str = "approval_gate"):
                 Send(SPECIALIST_NODE.format(name), {
                     "startup_name": state["startup_name"],
                     "revision_feedback": feedback,
+                    "revision_context": {name: revision_context(state, name)},
                 })
                 for name in feedback
             ]
         crit = _load(CritiqueReport, state.get("critique"))
-        if crit and crit.contested_points:
+        if crit and crit.contested_points and debate_needed(crit):
             return "debate"
         return next_node
 
@@ -196,14 +219,54 @@ def review_summary(state: dict) -> dict:
     }
 
 
+def debate_needed(crit: CritiqueReport) -> bool:
+    """Full mode: debate any contested point. Economy mode: only when the review is not clear-cut."""
+    if not economy():
+        return True
+    from pitchprobe import config
+
+    return crit.overall_quality < config.ECONOMY_DEBATE_BELOW
+
+
+def revision_context(state: dict, specialist: str) -> str:
+    """
+    What a re-run needs and nothing more: its own last report and the critic's notes
+    on it. The re-run starts a fresh conversation, so the earlier search results and
+    the other agents' reports are not sent again.
+    """
+    import json
+
+    from pitchprobe.agents._review_common import normalize_reports
+
+    prev = normalize_reports(_reports(state)).get(specialist)
+    body = prev if isinstance(prev, str) else json.dumps(prev, separators=(",", ":"), default=str)
+    if body and len(body) > PREVIOUS_REPORT_CHARS:
+        body = body[:PREVIOUS_REPORT_CHARS] + " ...[truncated]"
+    crit = _load(CritiqueReport, state.get("critique"))
+    notes = []
+    for c in (crit.agent_critiques if crit else []):
+        if c.agent == specialist:
+            notes = [*c.issues[:5], *(f"missing: {m}" for m in c.missing_coverage[:3])]
+    parts = []
+    if body:
+        parts.append("YOUR PREVIOUS REPORT (keep what is right, fix what the reviewers flagged):\n" + body)
+    if notes:
+        parts.append("CRITIC'S NOTES:\n" + "\n".join(f"- {n}" for n in notes))
+    return "\n\n".join(parts)
+
+
 def revision_prompt_suffix(state: dict, specialist: str) -> str:
     """Text a specialist node appends to its task when the Critic sent it back."""
     fb = (state.get("revision_feedback") or {}).get(specialist)
     if not fb:
         return ""
+    context = (state.get("revision_context") or {}).get(specialist) or ""
     return (
         "\n\nREVISION REQUEST from the review committee. Your previous report had a major "
-        f"problem. Fix this specifically, using tools to gather new evidence: {fb}"
+        f"problem. Fix this specifically: {fb}\n"
+        "Only search for the evidence this fix needs (at most 2 new searches), then return "
+        "the full corrected report."
+        + (f"\n\n{context}" if context else "")
     )
 
 
@@ -217,7 +280,8 @@ def make_debate_node(**models):
         contested = crit.contested_points if crit else []
         if not contested:
             return {"debates": []}
-        topics, skipped = contested[:MAX_TOPICS], contested[MAX_TOPICS:]
+        limit = min(MAX_TOPICS, 1) if economy() else MAX_TOPICS
+        topics, skipped = contested[:limit], contested[limit:]
         _emit({"event": "debate_started", "agent": "debate", "topics": topics, "skipped": skipped})
         try:
             outcomes = run_debates(state["startup_name"], _reports(state), topics,

@@ -8,6 +8,12 @@ from typing import Any, Mapping
 from pydantic import BaseModel
 
 
+def _agents() -> tuple:
+    from pitchprobe import config
+
+    return config.AGENTS
+
+
 def get_review_model(role: str, **overrides):
     """
     Return a chat model for a review agent.
@@ -28,6 +34,7 @@ def get_review_model(role: str, **overrides):
     if get_chat_model is not None:
         return get_chat_model(
             role,
+            agent=role if role in _agents() else None,
             model=spec["model"],
             provider=spec.get("model_provider"),
             temperature=spec.get("temperature"),

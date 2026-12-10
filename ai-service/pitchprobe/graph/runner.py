@@ -73,6 +73,10 @@ def render_custom_event(event: dict) -> None:
             print(f"     (not debated, PITCHPROBE_MAX_DEBATES={len(topics)}: {'; '.join(skipped)})")
     elif etype == "debate_verdict":
         print(f"     ↳ {event.get('topic')}: {event.get('winner')} wins. {event.get('verdict')}")
+    elif etype == "model_fallback":
+        print(f"  🔁 [{agent}] {event.get('from_model')}: {event.get('reason')}, switched to {event.get('to_model')}")
+    elif etype == "review_skipped":
+        print(f"  ⏭️  [{agent}] skipped ({event.get('reason')})")
     elif etype == "editor_complete":
         print(f"  ✏️  Editor softened {event.get('softened')} claim(s), fixed {event.get('fixes')} inconsistency(ies)")
     else:
@@ -312,6 +316,8 @@ def _run_interactive(graph, thread_id: str, startup_name: Optional[str],
     usage = tracker.summary()
     print(f"\n💰 {usage['total_tokens']:,} tokens · ${usage['total_cost_usd']:.4f} "
           f"across {sum(m['calls'] for m in usage['by_model'].values())} LLM calls")
+    if usage.get("by_agent"):
+        print("\nTokens per agent:\n" + tracker.table())
     if values.get("review_errors"):
         print("⚠️  Review steps that degraded: " + "; ".join(values["review_errors"]))
     return {**values, "usage": usage}

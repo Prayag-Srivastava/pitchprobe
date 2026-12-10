@@ -62,10 +62,11 @@ def build(critic_outputs, fact_agent=None, editor_llm=None):
 
     fc = FactCheckReport(claims=[ClaimCheck(claim="c", agent="market", verdict="supported", evidence="e")],
                          overall_reliability="high")
+    calls["critic_llm"] = critic_llm = FakeStructured(*critic_outputs)
     add_review_loop(
         b, ["market", "risk", "team"],
         fact_check=make_fact_check_node(lambda: fact_agent or FakeAgent(fc)),
-        critic=make_critic_node(llm=FakeStructured(*critic_outputs), max_rounds=1),
+        critic=make_critic_node(llm=critic_llm, max_rounds=1),
         debate=make_debate_node(bull=FakeText("bull"), bear=FakeText("bear"),
                                 judge=FakeStructured(DebateVerdict(winner="draw", verdict="unclear", confidence="low"))),
         editor=make_editor_node(llm=editor_llm or FakeStructured(EditedReport(headline="Neutral", memo_markdown="## Summary\nok"))),
@@ -80,7 +81,7 @@ CONTESTED = CritiqueReport(overall_quality=7, contested_points=["Is the TAM cred
 CLEAN = CritiqueReport(overall_quality=8)
 
 
-def test_revision_round_then_debate_then_editor():
+def test_revision_round_then_debate_then_editor(full_review):
     graph, calls = build([MAJOR_MARKET, CONTESTED])
     out = graph.invoke({"startup_name": "Acme"}, {"configurable": {"thread_id": "t1"}})
 
@@ -94,7 +95,7 @@ def test_revision_round_then_debate_then_editor():
     assert "Sources & verification" in out["final_memo"]
 
 
-def test_max_rounds_stops_revision_loop():
+def test_max_rounds_stops_revision_loop(full_review):
     graph, calls = build([MAJOR_MARKET, MAJOR_MARKET, MAJOR_MARKET])
     out = graph.invoke({"startup_name": "Acme"}, {"configurable": {"thread_id": "t2"}})
     assert len(calls["market"]) == 2  # one revision only
@@ -118,3 +119,37 @@ def test_review_failures_are_soft():
     assert any("fact_check" in e for e in out["review_errors"])
     assert any("editor" in e for e in out["review_errors"])
     assert out["final_memo"].startswith("draft")
+
+
+# ------------------------------------------------------------------ economy mode
+
+def test_economy_one_revision_without_second_review():
+    """Economy mode: the revised report is not fact-checked or critiqued again."""
+    from pitchprobe import config
+
+    assert config.ECONOMY_MODE  # the default, for free API keys
+    fact_calls = []
+
+    class CountingAgent(FakeAgent):
+        def invoke(self, inputs, config=None):
+            fact_calls.append(inputs)
+            return super().invoke(inputs, config)
+
+    fc = FactCheckReport(claims=[], overall_reliability="high")
+    graph, calls = build([MAJOR_MARKET, CONTESTED], fact_agent=CountingAgent(fc))
+    out = graph.invoke({"startup_name": "Acme"}, {"configurable": {"thread_id": "eco"}})
+
+    assert len(calls["market"]) == 2 and out["review_round"] == 1
+    assert len(fact_calls) == 1 and len(calls["critic_llm"].calls) == 1   # no second pass
+    # The re-run sees its own last report and the critic's request, not the full history.
+    assert "YOUR PREVIOUS REPORT" in calls["market"][1] and "Source the TAM figure" in calls["market"][1]
+    # MAJOR_MARKET has quality 3 and no contested points: no debate either.
+    assert not out.get("debates")
+
+
+def test_economy_debates_only_unclear_reviews():
+    from pitchprobe.graph.review import debate_needed
+
+    assert debate_needed(CritiqueReport(overall_quality=5, contested_points=["x?"]))
+    assert not debate_needed(CritiqueReport(overall_quality=9, contested_points=["x?"]))
+

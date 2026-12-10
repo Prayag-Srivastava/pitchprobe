@@ -26,12 +26,14 @@ from pitchprobe import config
 BIG_MODEL = config.BIG_MODEL
 SMALL_MODEL = config.SMALL_MODEL
 
+# Models per agent come from config.agent_model() (the free-tier spread, or
+# PITCHPROBE_MODEL_<AGENT>). Verdict agents get small output limits.
 ROLE_DEFAULTS: dict[str, dict] = {
-    "fact_check": {"model": BIG_MODEL, "temperature": 0.0, "max_tokens": 2048},
-    "critic":     {"model": BIG_MODEL, "temperature": 0.2, "max_tokens": 1536},
-    "debate":     {"model": BIG_MODEL, "temperature": 0.7, "max_tokens": 700},
-    "judge":      {"model": BIG_MODEL, "temperature": 0.0, "max_tokens": 600},
-    "editor":     {"model": BIG_MODEL, "temperature": 0.3, "max_tokens": 3000},
+    "fact_check": {"temperature": 0.0, "max_tokens": 2048},
+    "critic":     {"temperature": 0.2, "max_tokens": 1024},
+    "debate":     {"temperature": 0.7, "max_tokens": 500},
+    "judge":      {"temperature": 0.0, "max_tokens": 400},
+    "editor":     {"temperature": 0.3, "max_tokens": 3000},
     "extract":    {"model": SMALL_MODEL, "temperature": 0.0, "max_tokens": 1024},
 }
 
@@ -44,9 +46,12 @@ def model_for_role(role: str) -> dict:
     env_name = os.getenv(f"PITCHPROBE_MODEL_{role.upper()}")
     if env_name:
         spec["model"] = env_name
+    elif "model" not in spec:
+        spec["model"] = config.agent_model(role)
     spec.setdefault("model_provider", config.DEFAULT_PROVIDER)
     if is_reasoning_model(spec["model"]):
-        spec["reasoning_effort"] = os.getenv("PITCHPROBE_REASONING_EFFORT", config.REASONING_EFFORT)
+        low = config.ECONOMY_MODE and role in config.VERDICT_AGENTS
+        spec["reasoning_effort"] = "low" if low else os.getenv("PITCHPROBE_REASONING_EFFORT", config.REASONING_EFFORT)
     return spec
 
 
