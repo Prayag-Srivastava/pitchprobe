@@ -83,8 +83,25 @@ def is_refused(exc: BaseException) -> bool:
     return bool(_REFUSED.search(str(exc)))
 
 
+_UNAVAILABLE = re.compile(
+    r"model_not_found|does not exist|do not have access|not have access|model_permission|"
+    r"permission_blocked|decommissioned|not available|terms acceptance|requires terms",
+    re.I,
+)
+
+
+def is_model_unavailable(exc: BaseException) -> bool:
+    """The account can't use this model at all (not on its plan, retired, terms not accepted)."""
+    if is_rate_limited(exc):
+        return False
+    code = status_of(exc)
+    if code in (403, 404):
+        return True
+    return code in (None, 400) and bool(_UNAVAILABLE.search(str(exc)))
+
+
 def should_fall_back(exc: BaseException) -> bool:
-    return is_rate_limited(exc) or is_refused(exc)
+    return is_rate_limited(exc) or is_refused(exc) or is_model_unavailable(exc)
 
 
 def short_reason(exc: BaseException) -> str:
@@ -126,9 +143,23 @@ def is_exhausted(model: str) -> bool:
         return True
 
 
+_unavailable: set[str] = set()   # models this account can't use: skipped for the life of the process
+
+
+def mark_unavailable(model: str) -> None:
+    with _lock:
+        _unavailable.add(model)
+
+
+def is_unavailable(model: str) -> bool:
+    with _lock:
+        return model in _unavailable
+
+
 def reset_exhausted() -> None:
     with _lock:
         _exhausted.clear()
+        _unavailable.clear()
         _announced.clear()
 
 
@@ -225,7 +256,8 @@ def _agent_from_node(node: Optional[str]) -> Optional[str]:
     return {"synthesizer": "writer"}.get(node, node)
 
 
-def announce_fallback(from_model: str, exc: BaseException | None, reason: str | None = None) -> None:
+def announce_fallback(from_model: str, exc: BaseException | None, reason: str | None = None,
+                      to_model: str | None = None) -> None:
     """Emit one ``model_fallback`` event per (run, agent, model) into the live stream."""
     node, thread = _run_context()
     key = (thread, node, from_model)
@@ -238,7 +270,7 @@ def announce_fallback(from_model: str, exc: BaseException | None, reason: str | 
         "agent": _agent_from_node(node),
         "node": node,
         "from_model": from_model,
-        "to_model": config.FALLBACK_MODEL,
+        "to_model": to_model or config.FALLBACK_MODEL,
         "reason": reason or (short_reason(exc) if exc is not None else "fallback"),
         "detail": str(exc)[:500] if exc is not None else "",
     }
@@ -247,12 +279,12 @@ def announce_fallback(from_model: str, exc: BaseException | None, reason: str | 
 
         get_stream_writer()(event)
     except Exception:
-        print(f"   [{event['agent'] or 'model'}] {from_model}: {event['reason']}, switched to {config.FALLBACK_MODEL}")
+        print(f"   [{event['agent'] or 'model'}] {from_model}: {event['reason']}, switched to {event['to_model']}")
 
 
 __all__ = [
     "announce_fallback", "bound_fallback", "fallback_available", "fallback_model", "is_daily_limit",
-    "is_exhausted", "is_rate_limited", "is_refused", "mark_exhausted", "reset_exhausted",
+    "is_exhausted", "is_model_unavailable", "is_unavailable", "mark_unavailable", "is_rate_limited", "is_refused", "mark_exhausted", "reset_exhausted",
     "retry_after_seconds", "set_fallback_factory", "short_reason", "should_fall_back",
     "translate_tool_choice",
 ]

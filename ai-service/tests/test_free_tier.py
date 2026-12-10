@@ -168,3 +168,29 @@ def test_fallback_event_reaches_the_api_stream(fallback_on):
     assert len(fallbacks) == len({(e["agent"], e["from_model"]) for e in fallbacks})  # once per agent
     assert events[-1]["type"] == "completed"
     assert events[-1]["usage"]["by_agent"]
+
+
+def test_model_not_on_the_account_switches_to_another_groq_model(fallback_on):
+    """If the account can't use qwen (plan, retired), its agents move to gpt-oss for good, not to Gemini."""
+    from pitchprobe import config, fallback
+    from pitchprobe.agents._review_common import get_review_model
+
+    mock_groq.Handler.unavailable = {"qwen/qwen3.8-27b"}
+    model = get_review_model("critic")
+    assert model.model_name == "qwen/qwen3.8-27b"
+    assert model.invoke("score this").content
+    assert fallback.is_unavailable("qwen/qwen3.8-27b")
+    assert mock_groq.Handler.requests[-1]["model"] == config.SMALL_MODEL
+    n = len(mock_groq.Handler.requests)
+    assert model.invoke("again").content
+    assert [r["model"] for r in mock_groq.Handler.requests[n:]] == [config.SMALL_MODEL]  # qwen not retried
+
+
+def test_full_run_without_qwen_access(fallback_on):
+    from pitchprobe.graph import build_graph
+    from pitchprobe.graph.runner import run_interactive
+
+    mock_groq.Handler.unavailable = {"qwen/qwen3.8-27b"}
+    out = run_interactive(build_graph(), "no-qwen", "Airbnb", ask=lambda _p: "")
+    assert out["review_errors"] == [] and out["final_memo"].startswith("# Airbnb")
+    assert "qwen/qwen3.8-27b" not in out["usage"]["by_model"] and FAKE_FALLBACK not in out["usage"]["by_model"]

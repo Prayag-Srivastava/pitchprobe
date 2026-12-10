@@ -93,6 +93,9 @@ PitchProbe is tuned to run on free keys out of the box; nothing needs to change 
   team specialist, debaters and Editor on gpt-oss-20b. Override one agent with
   `PITCHPROBE_MODEL_<AGENT>` (`SUPERVISOR`, `MARKET`, `RISK`, `TEAM`, `FACT_CHECK`, `CRITIC`,
   `JUDGE`, `DEBATE`, `WRITER`, `EDITOR`). Agents that call tools must use a model with tool calling.
+  If your account can't use a model (Groq answers "does not exist or you do not have access"), its
+  agents move to gpt-oss for the rest of the process. Check your own models and limits at
+  console.groq.com/settings/limits.
 - **Rate limits are handled.** A per-minute 429 is waited out (up to `PITCHPROBE_RATE_LIMIT_MAX_WAIT`
   seconds) and retried. A daily 429, or a request Groq refuses (5xx, retired model, malformed tool
   call), is sent to Gemini (`PITCHPROBE_FALLBACK_MODEL`, default `gemini-3.5-flash-lite`, using your

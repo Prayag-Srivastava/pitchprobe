@@ -59,6 +59,7 @@ class Handler(BaseHTTPRequestHandler):
     no_final_answer: set = set()          # structured tools the model "forgets" to call unless forced
     daily_limited: set = set()            # models whose daily token quota (TPD) is used up -> 429
     minute_limited: dict = {}             # model -> how many per-minute (TPM) 429s to send before answering
+    unavailable: set = set()              # models this account can't use -> 404 model_not_found
 
     @classmethod
     def reset(cls) -> None:
@@ -66,6 +67,7 @@ class Handler(BaseHTTPRequestHandler):
         cls.tpm_limit, cls.chars_per_token = None, 4.0
         cls.always_413, cls.no_final_answer = set(), set()
         cls.daily_limited, cls.minute_limited = set(), {}
+        cls.unavailable = set()
 
     @classmethod
     def input_tokens(cls, body: dict) -> int:
@@ -99,6 +101,9 @@ class Handler(BaseHTTPRequestHandler):
                 f"`on_demand` on tokens per minute (TPM): Limit {limit}, Requested "
                 f"{max(requested, limit + 1)}, please reduce your message size and try again."),
                 type_="tokens", code="rate_limit_exceeded")
+        if model in Handler.unavailable:
+            return self._error(404, f"The model `{model}` does not exist or you do not have access to it.",
+                               code="model_not_found")
         if model in Handler.daily_limited:
             return self._error(429, (
                 f"Rate limit reached for model `{model}` in organization `org_mock` service tier "

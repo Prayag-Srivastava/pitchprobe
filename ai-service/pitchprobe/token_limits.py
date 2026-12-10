@@ -270,16 +270,35 @@ class TokenLimitedChatGroq(ChatGroq):
         return self.model_copy(update={"model_name": name, "fallback_model": None})
 
     def _attempts(self):
-        from pitchprobe.fallback import is_exhausted
+        from pitchprobe.fallback import is_exhausted, is_unavailable
 
+        alt = self._fallback()
+        alt_ok = alt is not None and not is_exhausted(alt.model_name) and not is_unavailable(alt.model_name)
+        if is_unavailable(self.model_name):
+            # This account can't use the model (not on its plan, retired): use the other
+            # Groq model for good, then the provider fallback.
+            if alt_ok:
+                yield alt
+            return
         # A daily-exhausted model goes straight to the provider fallback; the other Groq
         # model is only for 413s, so one exhausted quota doesn't drain the next one.
         if is_exhausted(self.model_name):
             return
         yield self
-        alt = self._fallback()
-        if alt is not None and not is_exhausted(alt.model_name):
+        if alt_ok:
             yield alt
+
+    def _note_unavailable(self, target, exc) -> bool:
+        """Mark a model the account can't use and announce the switch. True if it was that."""
+        from pitchprobe import fallback as fb
+
+        if not fb.is_model_unavailable(exc):
+            return False
+        fb.mark_unavailable(target.model_name)
+        alt = self._fallback() if target is self else None
+        fb.announce_fallback(target.model_name, exc, reason="model not available on this account",
+                             to_model=alt.model_name if alt is not None else None)
+        return True
 
     def _provider_fallback_ok(self, exc: BaseException) -> bool:
         from pitchprobe import fallback as fb
@@ -311,6 +330,9 @@ class TokenLimitedChatGroq(ChatGroq):
                         lambda: ChatGroq._generate(target, msgs, stop=stop, run_manager=run_manager, **kw),
                         target.model_name)
                 except Exception as e:
+                    if self._note_unavailable(target, e):
+                        last = e
+                        break
                     if not is_request_too_large(e):
                         raise
                     last = e
@@ -344,6 +366,9 @@ class TokenLimitedChatGroq(ChatGroq):
                 try:
                     gen, first = _call_with_rate_limit_retry(first_chunk, target.model_name)
                 except Exception as e:
+                    if self._note_unavailable(target, e):
+                        last = e
+                        break
                     if not is_request_too_large(e):
                         raise
                     last = e
