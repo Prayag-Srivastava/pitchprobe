@@ -33,6 +33,7 @@ _RETRY_IN = re.compile(r"try again in\s+(?:(\d+)h)?\s*(?:(\d+)m(?!s))?\s*(?:([\d
 _DAILY = re.compile(r"per day|\bTPD\b|\bRPD\b|daily", re.I)
 _REFUSED = re.compile(
     r"tool_use_failed|failed to call a function|output_parse_failed|json_validate_failed|"
+    r"tool call validation failed|did not match schema|"
     r"model_decommissioned|decommissioned|model_not_found|does not exist|over capacity|"
     r"service unavailable|internal server error",
     re.I,
@@ -115,7 +116,8 @@ def short_reason(exc: BaseException) -> str:
     text = str(exc)
     if "decommissioned" in text or "not_found" in text or "does not exist" in text:
         return "model unavailable"
-    if "tool_use_failed" in text or "failed to call a function" in text:
+    if ("tool_use_failed" in text or "failed to call a function" in text
+            or "tool call validation failed" in text or "did not match schema" in text):
         return "malformed tool call"
     return type(exc).__name__
 

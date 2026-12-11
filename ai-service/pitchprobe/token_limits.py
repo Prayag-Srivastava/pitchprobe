@@ -388,10 +388,14 @@ class TokenLimitedChatGroq(ChatGroq):
 
         from pitchprobe.fallback import announce_fallback
 
+        # Groq can fail a stream after its first, empty chunk (e.g. "tool call validation
+        # failed" once the model's tool call is complete). Nothing usable has reached the
+        # caller yet then, so the fallback can still take over the whole answer.
         started = False
         try:
             for chunk in self._groq_stream(messages, stop=stop, run_manager=run_manager, **kwargs):
-                started = True
+                if chunk.text or getattr(chunk.message, "tool_call_chunks", None):
+                    started = True
                 yield chunk
             return
         except Exception as e:

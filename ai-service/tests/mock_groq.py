@@ -60,6 +60,7 @@ class Handler(BaseHTTPRequestHandler):
     daily_limited: set = set()            # models whose daily token quota (TPD) is used up -> 429
     minute_limited: dict = {}             # model -> how many per-minute (TPM) 429s to send before answering
     unavailable: set = set()              # models this account can't use -> 404 model_not_found
+    bad_tool_args: set = set()            # models whose structured tool call misses a required field
 
     @classmethod
     def reset(cls) -> None:
@@ -68,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
         cls.always_413, cls.no_final_answer = set(), set()
         cls.daily_limited, cls.minute_limited = set(), {}
         cls.unavailable = set()
+        cls.bad_tool_args = set()
 
     @classmethod
     def input_tokens(cls, body: dict) -> int:
@@ -116,6 +118,13 @@ class Handler(BaseHTTPRequestHandler):
                 f"Rate limit reached for model `{model}` in organization `org_mock` service tier "
                 "`on_demand` on tokens per minute (TPM): Limit 8000, Used 7200, Requested 1500. "
                 "Please try again in 1.2s."), type_="tokens", code="rate_limit_exceeded")
+        if structured and model in Handler.bad_tool_args:
+            # Groq validates the model's tool call against the schema; seen live from the debate judge.
+            msg = (f"tool call validation failed: parameters for tool {structured['name']} did not match "
+                   "schema: errors: [missing properties: 'winner']")
+            if body.get("stream"):  # the stream opens, then fails once the tool call is complete
+                return self._stream_error(body, msg)
+            return self._error(400, msg, code="tool_use_failed")
         forced = isinstance(body.get("tool_choice"), dict)
         if structured and structured["name"] in Handler.no_final_answer and had_tool_result and not forced:
             # gpt-oss sometimes ends with prose instead of the structured tool call.
@@ -183,6 +192,18 @@ class Handler(BaseHTTPRequestHandler):
         for c in chunks:
             self.wfile.write(f"data: {json.dumps(c)}\n\n".encode())
         self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+
+
+    def _stream_error(self, body: dict, message: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        first = {"id": "chatcmpl-mock", "object": "chat.completion.chunk", "created": 0, "model": body.get("model"),
+                 "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}]}
+        self.wfile.write(f"data: {json.dumps(first)}\n\n".encode())
+        err = {"error": {"message": message, "type": "invalid_request_error", "code": "tool_use_failed"}}
+        self.wfile.write(f"data: {json.dumps(err)}\n\n".encode())
         self.wfile.flush()
 
 

@@ -154,7 +154,9 @@ function failureOf(id: AgentId, update: unknown, st: WarRoom): string | undefine
   };
   const bad = (Array.isArray(u.specialist_reports) ? u.specialist_reports : []).find((r) => typeof r?.report === "string");
   if (bad) return String(bad.report).replace(/^\[|\]$/g, "");
-  if (Array.isArray(u.review_errors) && u.review_errors.length > 0) return String(u.review_errors[0]);
+  // A debate that settled some topics did its job; the topics it lost are noted on the card.
+  const partialDebate = id === "debate" && Array.isArray((u as { debates?: unknown[] }).debates) && (u as { debates: unknown[] }).debates.length > 0;
+  if (Array.isArray(u.review_errors) && u.review_errors.length > 0 && !partialDebate) return String(u.review_errors[0]);
   if (id === "writer" && "final_report" in u && u.final_report == null) {
     return s(u.final_summary).replace(/^\[|\]$/g, "") || "The Writer produced no memo.";
   }
@@ -311,7 +313,9 @@ export function applyEvents(prev: WarRoom, events: TimedEvent[]): WarRoom {
           }
           if (id === "debate" && Array.isArray(u.debates)) {
             st.debates = u.debates as Debate[];
-            a.highlights = st.debates.map((d) => `${s(d.winner).toUpperCase()} won`);
+            a.highlights = st.debates.map((d) => (s(d.verdict).startsWith("No ruling") ? "No ruling" : `${s(d.winner).toUpperCase()} won`));
+            const lost = Array.isArray(u.review_errors) ? u.review_errors.length : 0;
+            if (lost) a.note = `${lost} topic${lost > 1 ? "s" : ""} could not be debated`;
           }
           if (id === "approval") {
             const act = s(u.review_action);
@@ -471,7 +475,8 @@ function handleReviewEvent(st: WarRoom, a: AgentState, e: TimedEvent, t: number,
       const last = (side: string) => [...turns].reverse().find((x) => x.side === side)?.text;
       st.debates = [...st.debates, { topic, winner: s(e.winner), verdict: s(e.verdict), bull_argument: last("bull"), bear_argument: last("bear") }];
     }
-    feed({ from: "debate", kind: "verdict", text: `Judge rules for the ${s(e.winner).toUpperCase()} on “${topic}”`, tone: e.winner === "bull" ? "good" : e.winner === "bear" ? "bad" : "info" }, t);
+    if (s(e.verdict).startsWith("No ruling")) feed({ from: "debate", kind: "verdict", text: `No ruling on “${topic}”: the judge's answer was malformed, both arguments stand.`, tone: "warn" }, t);
+    else feed({ from: "debate", kind: "verdict", text: `Judge rules for the ${s(e.winner).toUpperCase()} on “${topic}”`, tone: e.winner === "bull" ? "good" : e.winner === "bear" ? "bad" : "info" }, t);
   } else if (ev === "editor_complete") {
     feed({ from: "editor", kind: "verdict", text: `Softened ${s(e.softened)} claim(s), made ${s(e.fixes)} consistency fix(es).`, tone: "good" }, t);
   }

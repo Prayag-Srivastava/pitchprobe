@@ -1,3 +1,5 @@
+import pytest
+
 from conftest import FakeStructured, FakeText
 
 from pitchprobe.agents.critic import format_fact_check, run_critic
@@ -67,3 +69,57 @@ def test_editor_appends_deterministic_appendix():
 
 def test_appendix_without_fact_check():
     assert "No claims were fact-checked" in verification_appendix(None)
+
+
+class FlakyJudge:
+    """Raises like Groq's tool-call validation for the first ``fails`` calls, then answers."""
+
+    def __init__(self, fails, verdict=None):
+        self.fails, self.verdict, self.calls = fails, verdict, 0
+
+    def invoke(self, messages, config=None):
+        self.calls += 1
+        if self.calls <= self.fails:
+            raise RuntimeError("tool call validation failed: parameters for tool DebateVerdict did not "
+                               "match schema: errors: [missing properties: 'winner']")
+        return self.verdict
+
+
+def test_debate_judge_is_retried_once():
+    judge = FlakyJudge(1, DebateVerdict(winner="bull", verdict="Moat holds", confidence="high"))
+    out = run_debates("Acme", {"market": {}}, ["Moat?"], FC, bull=FakeText("B"), bear=FakeText("b"), judge=judge)
+    assert judge.calls == 2 and out[0].winner == "bull"
+
+
+def test_debate_without_a_ruling_keeps_the_arguments():
+    judge = FlakyJudge(99)
+    out = run_debates("Acme", {"market": {}}, ["Moat?"], FC, bull=FakeText("Bull case"), bear=FakeText("Bear case"),
+                      judge=judge)
+    assert judge.calls == 2
+    assert out[0].winner == "draw" and out[0].verdict.startswith("No ruling") and out[0].bull_argument == "Bull case"
+
+
+def test_one_failed_topic_does_not_sink_the_others():
+    class BrokenOnce(FakeText):
+        def invoke(self, messages, config=None):
+            if not self.calls:
+                self.calls.append(messages)
+                raise RuntimeError("provider error 503")
+            return super().invoke(messages, config)
+
+    errors = []
+    judge = FakeStructured(DebateVerdict(winner="bear", verdict="TAM overstated", confidence="medium"))
+    out = run_debates("Acme", {"market": {}}, ["TAM?", "Moat?"], FC, bull=BrokenOnce("Bull"), bear=FakeText("Bear"),
+                      judge=judge, errors=errors)
+    assert [o.topic for o in out] == ["Moat?"]
+    assert len(errors) == 1 and "TAM?" in errors[0]
+
+
+def test_debate_raises_when_every_topic_fails():
+    class Broken(FakeText):
+        def invoke(self, messages, config=None):
+            raise RuntimeError("down")
+
+    with pytest.raises(RuntimeError):
+        run_debates("Acme", {"market": {}}, ["TAM?"], FC, bull=Broken("x"), bear=FakeText("y"),
+                    judge=FakeStructured(DebateVerdict(winner="draw", verdict="v", confidence="low")))

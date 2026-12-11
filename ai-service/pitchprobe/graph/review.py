@@ -283,10 +283,10 @@ def make_debate_node(**models):
         limit = min(MAX_TOPICS, 1) if economy() else MAX_TOPICS
         topics, skipped = contested[:limit], contested[limit:]
         _emit({"event": "debate_started", "agent": "debate", "topics": topics, "skipped": skipped})
+        errors: list[str] = []
         try:
             outcomes = run_debates(state["startup_name"], _reports(state), topics,
-                                   _load(FactCheckReport, state.get("fact_check")), **models)
-            errors = []
+                                   _load(FactCheckReport, state.get("fact_check")), errors=errors, **models)
         except Exception as e:
             outcomes, errors = [], [f"debate: {type(e).__name__}: {e}"]
         for o in outcomes:

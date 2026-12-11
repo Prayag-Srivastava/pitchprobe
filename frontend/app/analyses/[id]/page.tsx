@@ -12,7 +12,7 @@ import { LIVE_STATUSES, useNow, useWarRoom } from "@/lib/useWarRoom";
 export default function WarRoomPage() {
   const ready = useRequireAuth();
   const { id } = useParams<{ id: string }>();
-  const { analysis, setAnalysis, room, error } = useWarRoom(id, ready);
+  const { analysis, setAnalysis, room, error, connected } = useWarRoom(id, ready);
   const [exporting, setExporting] = useState(false);
 
   const status = analysis?.status ?? "queued";
@@ -50,6 +50,9 @@ export default function WarRoomPage() {
         <Link href="/dashboard" className="back"><span>←</span> All analyses</Link>
       </div>
       {error && <p className="error">{error}</p>}
+      {!connected && LIVE_STATUSES.has(status) && (
+        <p className="muted small"><span className="spinner" /> Reconnecting to live updates… The run keeps going, and the page catches up when it is back.</p>
+      )}
       <WarRoomView
         analysis={analysis}
         room={room}

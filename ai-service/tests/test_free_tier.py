@@ -194,3 +194,56 @@ def test_full_run_without_qwen_access(fallback_on):
     out = run_interactive(build_graph(), "no-qwen", "Airbnb", ask=lambda _p: "")
     assert out["review_errors"] == [] and out["final_memo"].startswith("# Airbnb")
     assert "qwen/qwen3.8-27b" not in out["usage"]["by_model"] and FAKE_FALLBACK not in out["usage"]["by_model"]
+
+
+# ------------------------------------------------------------------ malformed tool calls (debate judge, live)
+
+def test_malformed_tool_call_falls_back(fallback_on):
+    from pydantic import BaseModel
+
+    from pitchprobe import config
+    from pitchprobe.fallback import short_reason
+    from pitchprobe.llm import get_chat_model
+
+    class Verdict(BaseModel):
+        winner: str
+
+    mock_groq.Handler.bad_tool_args = {config.SMALL_MODEL}
+    out = get_chat_model("specialist", model=config.SMALL_MODEL).with_structured_output(
+        Verdict, method="function_calling").invoke("decide")
+    assert isinstance(out, Verdict)
+    assert mock_groq.Handler.requests[-1]["model"] == FAKE_FALLBACK
+    assert short_reason(Exception("tool call validation failed: parameters for tool X did not match schema")) \
+        == "malformed tool call"
+
+
+def test_malformed_tool_call_mid_stream_falls_back(fallback_on):
+    """Groq opens the stream, sends an empty chunk, then fails: the fallback still answers."""
+    from pydantic import BaseModel
+
+    from pitchprobe import config
+    from pitchprobe.llm import get_chat_model
+
+    class Verdict(BaseModel):
+        winner: str
+
+    mock_groq.Handler.bad_tool_args = {config.SMALL_MODEL}
+    llm = get_chat_model("specialist", model=config.SMALL_MODEL).with_structured_output(
+        Verdict, method="function_calling")
+    chunks = list(llm.stream("decide"))
+    assert chunks and isinstance(chunks[-1], Verdict)
+    assert mock_groq.Handler.requests[0].get("stream") and mock_groq.Handler.requests[-1]["model"] == FAKE_FALLBACK
+
+
+def test_debate_judge_survives_malformed_verdicts(fallback_on):
+    from pitchprobe import config
+    from pitchprobe.agents import debate
+
+    debate._models.clear()
+    mock_groq.Handler.bad_tool_args = {config.agent_model("judge")}
+    try:
+        out = debate.run_debates("Acme", {"market": {"tam": "$5B"}}, ["Is TAM credible?"])
+    finally:
+        debate._models.clear()
+    assert len(out) == 1 and out[0].winner in ("bull", "bear", "draw")
+    assert any(r["model"] == FAKE_FALLBACK for r in mock_groq.Handler.requests)
