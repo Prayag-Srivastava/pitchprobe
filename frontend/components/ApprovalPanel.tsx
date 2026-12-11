@@ -85,7 +85,6 @@ export function ApprovalPanel({ payload, onDecide }: { payload: InterruptPayload
 
   return (
     <section className="approval">
-      <div className="approval-glow" />
       <header className="approval-head">
         <AgentAvatar id="approval" status="waiting" size={46} />
         <div>

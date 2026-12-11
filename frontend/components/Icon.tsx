@@ -38,20 +38,21 @@ export function Icon({ name, size = 18, stroke = 1.8, className }: { name: IconN
   );
 }
 
+/** The mark: three committee members, joined; one of them (you) holds the final say. */
 export function Logo({ size = 28 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-      <defs>
-        <linearGradient id="pp-logo" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#7c9cff" />
-          <stop offset="1" stopColor="#c084fc" />
-        </linearGradient>
-      </defs>
-      <rect x="1" y="1" width="30" height="30" rx="9" fill="url(#pp-logo)" />
-      <circle cx="11" cy="12" r="3" fill="#0b0d14" />
-      <circle cx="21" cy="12" r="3" fill="#0b0d14" />
-      <circle cx="16" cy="21" r="3" fill="#0b0d14" />
-      <path d="M11 12L21 12L16 21Z" fill="none" stroke="#0b0d14" strokeWidth="1.6" />
+    <svg className="logo" width={size} height={size} viewBox="0 0 32 32" aria-hidden>
+      <path d="M8 9L24 9L16 24Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      <circle cx="8" cy="9" r="4" fill="currentColor" />
+      <circle cx="24" cy="9" r="4" fill="currentColor" />
+      <circle cx="16" cy="24" r="4" fill="var(--signal)" />
     </svg>
+  );
+}
+
+/** Logo plus wordmark. */
+export function Wordmark({ size = 24 }: { size?: number }) {
+  return (
+    <span className="wordmark"><Logo size={size} /><span>PitchProbe</span></span>
   );
 }

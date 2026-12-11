@@ -86,104 +86,119 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="page dashboard">
-      <section className="composer">
-        <div className="composer-glow" />
-        <div className="composer-copy">
-          <div className="eyebrow">New analysis</div>
-          <h1>Which startup should the committee look at?</h1>
-          <p className="muted">Nine agents will research, verify, debate and draft a memo. You approve before it&apos;s written.</p>
+    <div className="page dash">
+      <header className="dash-head">
+        <div>
+          <p className="kicker">Workspace</p>
+          <h1>Analyses</h1>
         </div>
-        <form className="composer-form" onSubmit={start}>
-          <div className="composer-input">
-            <Icon name="search" size={20} />
-            <input id="startup" placeholder="Startup name, e.g. Airbnb" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        <dl className="dash-stats">
+          <div><dt>Runs</dt><dd>{counts.total}</dd></div>
+          <div><dt>In progress</dt><dd className={counts.live ? "live" : ""}>{counts.live}</dd></div>
+          <div><dt>Memos</dt><dd>{counts.done}</dd></div>
+          <div><dt>Invest signals</dt><dd>{counts.invest}</dd></div>
+        </dl>
+      </header>
+
+      <section
+        className={`composer ${drag ? "drag" : ""}`}
+        onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+        onDragLeave={() => setDrag(false)}
+        onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); }}
+      >
+        <form onSubmit={start}>
+          <label htmlFor="startup" className="composer-label">New analysis</label>
+          <div className="composer-row">
+            <input id="startup" placeholder="Which startup? e.g. Airbnb" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} autoFocus autoComplete="off" />
+            <input ref={fileInput} type="file" accept="application/pdf" hidden onChange={(e) => pick(e.target.files?.[0])} />
+            <button type="button" className="btn lg" onClick={() => fileInput.current?.click()} disabled={busy}>
+              <Icon name={file ? "doc" : "upload"} size={16} /> {file ? "Change deck" : "Attach deck"}
+            </button>
             <button className="btn btn-primary lg" disabled={busy || !name.trim()} type="submit">
-              {busy ? <><span className="spinner" /> {status}</> : <>Launch agents <Icon name="arrow" size={18} /></>}
+              {busy ? <><span className="spinner" /> {status}</> : <>Run the committee <Icon name="arrow" size={17} /></>}
             </button>
           </div>
-          <div
-            className={`dropzone ${drag ? "drag" : ""} ${file ? "has-file" : ""}`}
-            onClick={() => fileInput.current?.click()}
-            onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-            onDragLeave={() => setDrag(false)}
-            onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); }}
-          >
-            <input ref={fileInput} type="file" accept="application/pdf" hidden onChange={(e) => pick(e.target.files?.[0])} />
-            <Icon name={file ? "doc" : "upload"} size={18} />
-            {file ? (
-              <span><strong>{file.name}</strong> <span className="muted">· {(file.size / 1e6).toFixed(1)} MB, will be indexed for RAG</span></span>
-            ) : (
-              <span>Drop a pitch deck PDF here <span className="muted">(optional, agents search it with RAG)</span></span>
-            )}
-            {file && <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); setFile(null); }}><Icon name="x" size={14} /></button>}
-          </div>
+          {file && (
+            <p className="composer-file">
+              <Icon name="doc" size={15} /> <strong>{file.name}</strong>
+              <span className="muted">{(file.size / 1e6).toFixed(1)} MB · indexed for search before the run starts</span>
+              <button type="button" className="icon-btn" aria-label="Remove deck" onClick={() => setFile(null)}><Icon name="x" size={14} /></button>
+            </p>
+          )}
           {error && <p className="error">{error}</p>}
-          <div className="crew">
-            {LAUNCH_CREW.map((id, i) => (
-              <span key={id} style={{ animationDelay: `${i * 70}ms` }} className={busy ? "crew-go" : ""}>
-                <AgentAvatar id={id} size={30} status={busy ? "running" : "idle"} />
-              </span>
-            ))}
-            <span className="muted small">{busy ? "Agents are spinning up…" : "Your committee, standing by"}</span>
+          <div className="composer-foot">
+            <span className="crew">
+              {LAUNCH_CREW.map((id, i) => (
+                <span key={id} style={{ animationDelay: `${i * 70}ms` }} className={busy ? "crew-go" : ""}>
+                  <AgentAvatar id={id} size={22} status={busy ? "running" : "idle"} />
+                </span>
+              ))}
+            </span>
+            <span className="muted small">
+              {busy ? "The agents are starting up…" : "Nine agents, usually 3 to 10 minutes. The run pauses for your approval before the memo is written. A PDF deck is optional; drop it anywhere here."}
+            </span>
           </div>
         </form>
       </section>
 
-      <section className="kpis">
-        <div className="kpi-card"><span>Analyses</span><b>{counts.total}</b></div>
-        <div className="kpi-card"><span>In progress</span><b className={counts.live ? "pulse-text" : ""}>{counts.live}</b></div>
-        <div className="kpi-card"><span>Memos written</span><b>{counts.done}</b></div>
-        <div className="kpi-card"><span>Invest signals</span><b>{counts.invest}</b></div>
-      </section>
-
       <div className="dash-grid">
-        <section className="panel">
-          <header className="panel-head"><h3>Your analyses</h3></header>
+        <section>
+          <div className="sec-head">
+            <h2>Recent</h2>
+            {list.length > 0 && <span className="muted small">{list.length} total</span>}
+          </div>
           {analyses === null ? (
             <div className="skeleton-list">{[0, 1, 2].map((i) => <div key={i} className="skeleton" />)}</div>
           ) : list.length === 0 ? (
             <div className="empty">
-              <Icon name="sparkle" size={28} />
-              <p>No analyses yet. Name a startup above and watch the agents go to work.</p>
+              <p><strong>Nothing here yet.</strong></p>
+              <p className="muted">Name a startup above to start your first run, or <Link href="/demo">watch a recorded one</Link> first.</p>
             </div>
           ) : (
-            <ul className="runs">
-              {list.map((a) => (
-                <li key={a.id}>
-                  <Link href={`/analyses/${a.id}`} className={`run run-${a.status}`}>
-                    <span className="run-mark">{a.startup_name.slice(0, 1).toUpperCase()}</span>
-                    <span className="run-main">
-                      <strong>{a.startup_name}</strong>
-                      <span className="muted small">{timeAgo(a.created_at)}</span>
-                      {a.reason && (a.status === "failed" || a.status === "degraded") && <span className="run-reason">{a.reason}</span>}
-                    </span>
-                    {a.status !== "failed" && <RecommendationBadge value={a.recommendation} />}
-                    <StatusBadge status={a.status} />
-                    <Icon name="arrow" size={16} className="run-go" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <div className="runs">
+              <div className="runs-head" aria-hidden>
+                <span>Company</span><span>Verdict</span><span>Status</span><span>Started</span>
+              </div>
+              <ul>
+                {list.map((a) => (
+                  <li key={a.id}>
+                    <Link href={`/analyses/${a.id}`} className={`run run-${a.status}`}>
+                      <span className="run-name">
+                        <strong>{a.startup_name}</strong>
+                        {a.reason && (a.status === "failed" || a.status === "degraded") && <span className="run-reason">{a.reason}</span>}
+                      </span>
+                      <span className="run-rec">{a.status !== "failed" && a.recommendation ? <RecommendationBadge value={a.recommendation} /> : <span className="faint">-</span>}</span>
+                      <span className="run-status"><StatusBadge status={a.status} /></span>
+                      <span className="run-time">{timeAgo(a.created_at)}</span>
+                      <Icon name="arrow" size={15} className="run-go" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </section>
 
-        <section className="panel">
-          <header className="panel-head"><h3><Icon name="doc" size={15} /> Deck library</h3></header>
+        <aside>
+          <div className="sec-head">
+            <h2>Deck library</h2>
+            {documents.length > 0 && <span className="muted small">{documents.length}</span>}
+          </div>
           {documents.length === 0 ? (
-            <p className="muted small pad">No decks yet. Without one, agents rely on web research.</p>
+            <p className="muted small side-note">No decks yet. Without one, the agents rely on web research only.</p>
           ) : (
             <ul className="docs">
               {documents.map((d) => (
                 <li key={d.id}>
-                  <Icon name="doc" size={16} />
+                  <Icon name="doc" size={15} />
                   <span className="truncate">{d.document_name}</span>
-                  <span className="muted small">{d.pages ?? "?"} pages · {d.chunks ?? "?"} chunks</span>
+                  <span className="muted small">{d.pages ?? "?"} pp · {d.chunks ?? "?"} chunks</span>
                 </li>
               ))}
             </ul>
           )}
-        </section>
+          <p className="faint small side-note">Decks are split into chunks and embedded, so every agent can search them during a run.</p>
+        </aside>
       </div>
     </div>
   );

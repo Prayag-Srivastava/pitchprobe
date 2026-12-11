@@ -3,34 +3,41 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { DemoWarRoom } from "@/components/DemoWarRoom";
-import { Icon, Logo } from "@/components/Icon";
-import { AGENTS } from "@/lib/agents";
+import { Icon, Wordmark } from "@/components/Icon";
+import { AGENTS, type AgentId } from "@/lib/agents";
 import { getToken } from "@/lib/api";
 
-const FEATURES = [
+const STEPS: { title: string; text: string; agents: AgentId[] }[] = [
   {
-    icon: "bolt" as const,
-    title: "Parallel specialists",
-    text: "A supervisor fans the work out to market, risk and team agents that research at the same time with web search and your pitch deck (RAG).",
+    title: "Research, in parallel",
+    text: "The supervisor reads the request and sends a market analyst, a risk officer and a talent scout off at the same time. They search the web and, if you attached one, the pitch deck.",
+    agents: ["supervisor", "market", "risk", "team"],
   },
   {
-    icon: "check" as const,
-    title: "Agents that check each other",
-    text: "A fact-checker verifies every claim against sources. A critic scores the research and sends weak reports back for another round.",
+    title: "Check each other",
+    text: "A fact-checker tests every claim against independent sources. A critic scores the reports and sends weak ones back for another round.",
+    agents: ["fact_check", "critic"],
   },
   {
-    icon: "scale" as const,
-    title: "Bull vs bear debate",
-    text: "Contested points go to a debate chamber: a bull and a bear argue, and a judge rules. The rulings shape the final memo.",
+    title: "Argue the hard parts",
+    text: "Anything still contested goes to a debate. A bull and a bear make their case, and a judge rules. The rulings are carried into the memo.",
+    agents: ["debate"],
   },
   {
-    icon: "hand" as const,
-    title: "You stay in control",
-    text: "The graph pauses before the memo is written. Approve, steer the writer, edit findings, or reject. State is checkpointed, so it resumes exactly where it stopped.",
+    title: "Wait for your call",
+    text: "The run pauses before anything is written. Approve it, steer the writer, edit a finding, or reject it. State is checkpointed, so it resumes exactly where it stopped.",
+    agents: ["approval", "writer", "editor"],
   },
 ];
 
-const STACK = ["LangGraph", "LangChain", "FastAPI", "Express", "Socket.io", "BullMQ", "PostgreSQL", "Redis", "ChromaDB", "Next.js", "LangSmith", "MCP"];
+const STACK: [string, string][] = [
+  ["Orchestration", "LangGraph state machine, LangChain agents, checkpointed with Postgres"],
+  ["Models", "Groq and Gemini, chosen per agent, with automatic fallback"],
+  ["Retrieval", "Pitch decks chunked and embedded into ChromaDB"],
+  ["Realtime", "Express, Socket.io and BullMQ on Redis, one event per token"],
+  ["Frontend", "Next.js and React, no UI kit"],
+  ["Tooling", "LangSmith tracing, offline evals, MCP tool servers"],
+];
 
 export default function Landing() {
   const [authed, setAuthed] = useState(false);
@@ -39,13 +46,14 @@ export default function Landing() {
 
   return (
     <div className="landing">
-      <nav className="land-nav">
-        <Link href="/" className="brand"><Logo size={28} /> <span>Pitch<b>Probe</b></span></Link>
-        <div className="land-links">
-          <a href="#how">How it works</a>
-          <a href="https://github.com/Prayag-Srivastava/pitchprobe" target="_blank" rel="noreferrer"><Icon name="github" size={16} /> GitHub</a>
+      <nav className="site-nav">
+        <Link href="/" className="brand"><Wordmark /></Link>
+        <div className="site-links">
+          <a href="#how" className="hide-sm">How it works</a>
+          <a href="#memo" className="hide-sm">The memo</a>
+          <a href="https://github.com/Prayag-Srivastava/pitchprobe" target="_blank" rel="noreferrer" className="hide-sm">GitHub</a>
           {authed ? (
-            <Link href="/dashboard" className="btn btn-primary sm">Open dashboard</Link>
+            <Link href="/dashboard" className="btn btn-primary sm">Open analyses</Link>
           ) : (
             <>
               <Link href="/login">Sign in</Link>
@@ -55,82 +63,140 @@ export default function Landing() {
         </div>
       </nav>
 
-      <header className="hero">
-        <div className="hero-copy">
-          <div className="eyebrow glow-pill"><span className="dot-live" /> Multi-agent due diligence, streamed live</div>
-          <h1>
-            A committee of AI agents.<br />
-            <span className="grad">One investment memo.</span><br />
-            Watch them argue.
-          </h1>
+      <header className="l-hero">
+        <p className="kicker">Startup due diligence · multi-agent · streamed live</p>
+        <h1>
+          Nine agents look into a startup.<br />
+          <em>They don&apos;t always agree.</em>
+        </h1>
+        <div className="l-hero-row">
           <p className="lead">
-            Name a startup and drop in its pitch deck. PitchProbe&apos;s agents research in parallel, fact-check each
-            other, debate the contested points, and pause for your approval before writing a VC-grade memo.
+            Give PitchProbe a company name and, if you have it, the pitch deck. Specialists research it side by side,
+            a fact-checker and a critic push back on what they find, and the disputed points get argued out before an
+            investment memo is written. You see every step as it happens, and you sign off before the memo exists.
           </p>
-          <div className="hero-cta">
-            <Link href={cta} className="btn btn-primary lg">Launch an analysis <Icon name="arrow" size={18} /></Link>
-            <Link href="/demo" className="btn btn-ghost lg"><Icon name="play" size={16} /> Watch demo</Link>
+          <div className="l-cta">
+            <Link href={cta} className="btn btn-primary lg">Start an analysis <Icon name="arrow" size={17} /></Link>
+            <Link href="/demo" className="btn lg"><Icon name="play" size={14} /> Watch a recorded run</Link>
           </div>
-          <div className="cast">
-            {AGENTS.filter((a) => a.id !== "validate").map((a) => (
-              <span key={a.id} className="cast-item" title={`${a.name}: ${a.role}`}>
-                <AgentAvatar id={a.id} size={34} status="done" />
-              </span>
-            ))}
-            <span className="muted small">and you, at the approval gate</span>
-          </div>
-        </div>
-        <div className="hero-demo">
-          <DemoWarRoom />
         </div>
       </header>
 
-      <section id="how" className="land-section">
-        <h2 className="center">Not one chatbot. A whole investment committee.</h2>
-        <p className="center muted lead narrow">
-          Every step is a node in a LangGraph state machine. Each event streams over WebSockets, so you see
-          every thought, tool call, handoff and verdict as it happens.
-        </p>
-        <div className="features">
-          {FEATURES.map((f) => (
-            <div key={f.title} className="feature">
-              <div className="feature-icon"><Icon name={f.icon} size={22} /></div>
-              <h3>{f.title}</h3>
-              <p>{f.text}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+      <figure className="l-demo">
+        <DemoWarRoom />
+        <figcaption>
+          <span>Fig. 1</span> A scripted run, drawn by the same components as a real one: the pipeline, the three
+          specialists and the message log between agents.
+        </figcaption>
+      </figure>
 
-      <section className="land-section">
-        <h2 className="center">Meet the committee</h2>
-        <div className="roster">
-          {AGENTS.map((a, i) => (
-            <div key={a.id} className="roster-item" style={{ ["--c" as string]: a.color, animationDelay: `${i * 60}ms` }}>
-              <AgentAvatar id={a.id} size={44} status="done" />
-              <div>
-                <strong>{a.name}</strong>
-                <span>{a.role}</span>
+      <section id="how" className="l-section">
+        <div className="l-head">
+          <span className="l-num">01</span>
+          <h2>How a run works</h2>
+        </div>
+        <ol className="steps">
+          {STEPS.map((s, i) => (
+            <li key={s.title} className="step">
+              <div className="step-top">
+                <span className="step-no">{String(i + 1).padStart(2, "0")}</span>
+                <span className="step-cast">
+                  {s.agents.map((id) => <AgentAvatar key={id} id={id} size={26} status="done" />)}
+                </span>
               </div>
-            </div>
+              <h3>{s.title}</h3>
+              <p>{s.text}</p>
+            </li>
           ))}
+        </ol>
+      </section>
+
+      <section className="l-section">
+        <div className="l-head">
+          <span className="l-num">02</span>
+          <h2>The committee</h2>
+          <p className="l-aside">Each one is a node in the graph, with its own prompt, tools and model.</p>
+        </div>
+        <ul className="roster">
+          {AGENTS.map((a) => (
+            <li key={a.id} className="roster-row" style={{ ["--c" as string]: a.color }}>
+              <AgentAvatar id={a.id} size={30} status="done" />
+              <strong>{a.name}</strong>
+              <span>{a.role}</span>
+              <em>{a.group}</em>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section id="memo" className="l-section">
+        <div className="l-head">
+          <span className="l-num">03</span>
+          <h2>What comes out</h2>
+        </div>
+        <div className="l-memo">
+          <div className="l-memo-copy">
+            <p>
+              A memo you could forward: a recommendation on a five-point scale, the reasoning behind it, the debate
+              rulings, and what to check before a term sheet. Every number in it has been through the fact-checker.
+            </p>
+            <p>
+              After that you can keep asking questions. The analyst answers from the memo and its evidence, and remembers
+              the conversation.
+            </p>
+            <Link href="/demo" className="text-link">See a full run <Icon name="arrow" size={15} /></Link>
+          </div>
+          <article className="paper" aria-label="Sample memo excerpt">
+            <header>
+              <span>Investment memo · Medlyne</span>
+              <span>Invest with caution</span>
+            </header>
+            <h3>Strong team, real lock-in. Cash is the risk.</h3>
+            <p>
+              Medlyne sells scheduling, billing and clinical notes as one product, and clinics that adopt it expand:
+              net revenue retention is <mark>128%</mark>.
+            </p>
+            <p>
+              The deck sizes the market at <s>$52B</s> <mark className="m-fix">$38B</mark> for clinic software, growing about
+              14% a year.
+            </p>
+            <aside className="paper-note" style={{ ["--c" as string]: "#fbbf24" }}>
+              <b>Fact-Checker</b> The deck&apos;s figure includes hospital outpatient departments. Corrected from two
+              independent sources.
+            </aside>
+            <p>
+              The open question is money. CAC payback is <mark>16 months</mark> and runway is 14, so the next round has to
+              land on time.
+            </p>
+          </article>
         </div>
       </section>
 
-      <section className="land-section">
-        <div className="stack-strip">
-          {STACK.map((s) => <span key={s}>{s}</span>)}
+      <section className="l-section">
+        <div className="l-head">
+          <span className="l-num">04</span>
+          <h2>Under the hood</h2>
+        </div>
+        <dl className="stack">
+          {STACK.map(([k, v]) => (
+            <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
+          ))}
+        </dl>
+      </section>
+
+      <section className="l-end">
+        <h2>Try it on a company you know well.</h2>
+        <p>See whether the committee reaches the same conclusion you did.</p>
+        <div className="l-cta">
+          <Link href={cta} className="btn btn-primary lg">Start an analysis <Icon name="arrow" size={17} /></Link>
+          <Link href="/demo" className="btn lg">Watch a recorded run</Link>
         </div>
       </section>
 
-      <section className="land-section cta-band">
-        <h2>Run your first analysis in under three minutes.</h2>
-        <Link href={cta} className="btn btn-primary lg">Get started <Icon name="arrow" size={18} /></Link>
-      </section>
-
-      <footer className="land-foot">
-        <span><Logo size={18} /> PitchProbe</span>
-        <span className="muted">Built by Prayag Srivastava</span>
+      <footer className="site-foot">
+        <Wordmark size={18} />
+        <span>Built by Prayag Srivastava</span>
+        <a href="https://github.com/Prayag-Srivastava/pitchprobe" target="_blank" rel="noreferrer"><Icon name="github" size={15} /> Source</a>
       </footer>
     </div>
   );

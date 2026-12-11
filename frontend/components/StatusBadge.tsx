@@ -25,5 +25,11 @@ export function StatusBadge({ status }: { status: AnalysisStatus }) {
 
 export function RecommendationBadge({ value }: { value?: string | null }) {
   if (!value) return null;
-  return <span className={`rec-badge rec-${value}`}>{value.replace(/_/g, " ")}</span>;
+  return <span className={`rec-badge rec-${value}`}>{recLabel(value)}</span>;
+}
+
+/** "invest_with_caution" -> "Invest with caution" */
+export function recLabel(value: string) {
+  const t = value.replace(/_/g, " ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }

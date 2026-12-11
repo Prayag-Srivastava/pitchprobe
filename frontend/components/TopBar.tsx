@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getToken, setToken } from "@/lib/api";
-import { Icon, Logo } from "./Icon";
+import { Icon, Wordmark } from "./Icon";
 
 export function TopBar() {
   const router = useRouter();
@@ -14,18 +14,19 @@ export function TopBar() {
 
   return (
     <header className="topbar">
-      <Link href={authed ? "/dashboard" : "/"} className="brand">
-        <Logo size={26} /> <span>Pitch<b>Probe</b></span>
-      </Link>
-      <nav className="topnav">
-        {authed && <Link href="/dashboard" className={pathname === "/dashboard" ? "on" : ""}>Analyses</Link>}
-        <a href="https://github.com/Prayag-Srivastava/pitchprobe" target="_blank" rel="noreferrer"><Icon name="github" size={16} /> Source</a>
-        {authed && (
-          <button className="btn btn-ghost sm" onClick={() => { setToken(null); router.push("/login"); }}>
-            <Icon name="logout" size={15} /> Sign out
-          </button>
-        )}
-      </nav>
+      <div className="topbar-inner">
+        <Link href={authed ? "/dashboard" : "/"} className="brand"><Wordmark /></Link>
+        <nav className="topnav">
+          {authed && <Link href="/dashboard" className={pathname === "/dashboard" ? "on" : ""}>Analyses</Link>}
+          <Link href="/demo" className={`hide-sm ${pathname === "/demo" ? "on" : ""}`}>Recorded run</Link>
+          <a href="https://github.com/Prayag-Srivastava/pitchprobe" target="_blank" rel="noreferrer"><Icon name="github" size={15} /> <span className="hide-sm">Source</span></a>
+          {authed && (
+            <button className="link-btn" onClick={() => { setToken(null); router.push("/login"); }}>
+              Sign out
+            </button>
+          )}
+        </nav>
+      </div>
     </header>
   );
 }

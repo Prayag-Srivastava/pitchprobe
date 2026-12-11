@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Icon, Logo } from "@/components/Icon";
+import { Icon } from "@/components/Icon";
 import { WarRoomView } from "@/components/WarRoomView";
 import { loadDemoRun, useReplay, type RunExport, type Speed } from "@/lib/replay";
 
@@ -22,7 +22,7 @@ export default function DemoPage() {
   return (
     <div className="page warroom">
       <div className="wr-top">
-        <Link href="/" className="back"><Logo size={18} /> PitchProbe</Link>
+        <Link href="/" className="back"><span>←</span> Home</Link>
       </div>
       <div className="replay-bar">
         <Icon name="play" size={15} />

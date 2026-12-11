@@ -6,6 +6,7 @@ import type { FinalReport } from "@/lib/types";
 import type { Claim, Debate } from "@/lib/warroom";
 import { Icon } from "./Icon";
 import { ClaimList, VerdictBar } from "./ReviewBoard";
+import { recLabel } from "./StatusBadge";
 
 const SCALE = [
   { key: "strong_pass", label: "Strong pass" },
@@ -76,7 +77,7 @@ export function MemoViewer({ report, memo, claims, debates, name }: {
         <div className="memo-verdict">
           <div className="memo-rec">
             <div className="label">Recommendation</div>
-            <div className={`rec-big rec-${rec ?? "none"}`}>{rec ? rec.replace(/_/g, " ") : "n/a"}</div>
+            <div className={`rec-big rec-${rec ?? "none"}`}>{rec ? recLabel(rec) : "n/a"}</div>
           </div>
           {report?.confidence_in_recommendation && (
             <div className="memo-rec">
